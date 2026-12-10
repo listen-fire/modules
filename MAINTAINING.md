@@ -1,6 +1,6 @@
-# Maintaining the list
+# Maintaining the registry
 
-This page is for the people who merge pull requests here. Every listen-fire that adds a module by name reads its file in this list: where to fetch the module, and the checksum each release must have. So what you merge reaches every project that adds the module from then on.
+This page is for the people who merge pull requests here. Every listen-fire that adds a module by name reads its file in this registry: where to fetch the module, and the checksum each release must have. So what you merge reaches every project that adds the module from then on.
 
 ## Merging a pull request
 
@@ -23,7 +23,7 @@ Only the people the ruleset on `main` names may push to `main` directly, or merg
 
 ## Removing a harmful version or module
 
-Remove one version when that release is broken. When the author or their registry is the threat, remove the whole module. Otherwise the author can list the same code as their next version, in a pull request of one line that gets "Only new versions". A removed module cannot come back through a pull request.
+Remove one version when that release is broken. When the author or their container registry is the threat, remove the whole module. Otherwise the author can list the same code as their next version, in a pull request of one line that gets "Only new versions". A removed module cannot come back through a pull request.
 
 1. `git switch main && git pull --ff-only`
 2. In `list/@acme/weather.json`, delete the version's line, and fix the comma of the line above it. To remove the module's only version, or the whole module, delete the file instead: an entry with no version fails the check of your push.
@@ -32,7 +32,7 @@ Remove one version when that release is broken. When the author or their registr
 5. `git push origin main`
 6. Open the push's run of "list checked". Its summary reports the removal.
 
-A project that has the removed version keeps running it, because its `lf.lock` pins that exact file. `listen-fire update` and a new `listen-fire add` no longer offer it. When the whole module is removed, adding it by name stops, and updating it says it is no longer in the list.
+A project that has the removed version keeps running it, because its `lf.lock` pins that exact file. `listen-fire update` and a new `listen-fire add` no longer offer it. When the whole module is removed, adding it by name stops, and updating it says it is no longer listed.
 
 From then on the check fails any pull request that adds the version or the module again, and names your commit.
 
@@ -54,7 +54,7 @@ The check of a pull request runs the scripts on `main`, never the pull request's
 
 1. Open a pull request with the change.
 2. Someone other than its author reads every file it changes, and approves it. `.github/CODEOWNERS` makes the owner the reviewer of every path outside `list/`, so the owner reads it. When the owner wrote the change, GitHub does not let them approve it, so another maintainer reads every file and approves it.
-3. Run the proof script, `scripts/against-local-engine.sh <engine checkout> <listen-fire program>`. It runs the check on pull requests and pushes made on this machine, against the engine's fake registry, with no network. It needs `ruby` (to read the workflow), Node 24.23.0 (the version in `.nvmrc`), an engine checkout with its weather test module built, and a listen-fire built from that checkout. It ends with `== every step passed`.
+3. Run the proof script, `scripts/against-local-engine.sh <engine checkout> <listen-fire program>`. It runs the check on pull requests and pushes made on this machine, against the engine's fake container registry, with no network. It needs `ruby` (to read the workflow), Node 24.23.0 (the version in `.nvmrc`), an engine checkout with its weather test module built, and a listen-fire built from that checkout. It ends with `== every step passed`.
 4. Merge the pull request, going around the branch rule.
 5. The push to `main` runs the new scripts, and adds the newest version of every module again.
 
@@ -96,11 +96,11 @@ The check runs on GitHub's `pull_request_target` event, so it runs `main`'s copy
 6. The repository has no secrets and no environments.
 7. `programs.json` names a listen-fire release, and the checksum of its installer.
 
-## Before the list takes its first pull request
+## Before the registry takes its first pull request
 
-Each of these needs GitHub itself, so none is done or checked yet.
+Each of these needs GitHub itself.
 
-1. Set every setting in [Settings this repository relies on](#settings-this-repository-relies-on), and look at each one on GitHub.
+1. Make "list checked" a required check. Every other setting in [Settings this repository relies on](#settings-this-repository-relies-on) is set. This one waits until the check can pass, which needs a listen-fire release in `programs.json`.
 2. Pin each action in `check.yml` to a full commit. Today each is pinned by a version tag (`actions/checkout@v4`, `actions/setup-node@v4`), and a tag can be moved to another commit.
 3. When `setup-node` moves past v4, turn its cache off. Later versions keep a cache that other workflows share.
 4. Check that the ruleset accepts the `pull_request_target` run of "list checked" as the required check on a pull request. Its check run may attach to the base commit, not to the pull request's head. If it does not count, fix the settings, never the triggers.
@@ -108,7 +108,7 @@ Each of these needs GitHub itself, so none is done or checked yet.
 6. Check that the job can fetch a fork's pull request without a token: `git fetch origin refs/pull/<number>/head`, with `persist-credentials: false`.
 7. Check that `refs/pull/<number>/head` already holds the new head when the event fires. If it does not, the run for a new push fails once, and running it again passes.
 8. Check on a real runner that `::stop-commands::` stops the runner from acting on an `::error::` line inside the block.
-9. Check that `setup-node` installs Node 24.23.0, the version `.nvmrc` names.
+9. Check whether a stranger's pull request starts "list checked" before a maintainer approves the run. The approval setting holds back a fork's own workflows. This check runs from `main`, and it is safe either way: it runs nothing from the pull request.
 10. Check whether the ruleset's list of who may go around it can name single people, or only roles, teams and apps. A team of maintainers works either way.
 11. Check whether GitHub accepts a pushed tree that names one path twice. The check refuses one either way.
 12. Check whether `git lfs` is set up for every repository on `ubuntu-latest`. The fetch writes no file, so no filter runs either way.

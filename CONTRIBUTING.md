@@ -1,6 +1,6 @@
 # Getting a module listed
 
-You wrote a listen-fire module, say `@acme/weather`, and published it. Anyone can already add it by its address, but few people know an address. Once the module is in this list, people add it by typing its name.
+You wrote a listen-fire module, say `@acme/weather`, and published it. Anyone can already add it by its address, but few people know an address. Once the module is in this registry, people add it by typing its name.
 
 You list it with a pull request that adds one file. A check runs `listen-fire add` on each version you add, and reviewers read your source. Each later release is a pull request that adds one line.
 
@@ -17,7 +17,7 @@ To list this release, add the next line to "versions" in the module's entry in t
 "0.1.0": "sha256:5a4cbd87…"
 ```
 
-Keep the last quoted line. It is the checksum of the release: of the module's file, its name, its hosts and its protocol together.
+listen-fire calls this registry the modules list. Keep the last quoted line. It is the checksum of the release: of the module's file, its name, its hosts and its protocol together.
 
 ## 2. Add the module's file
 
@@ -38,7 +38,7 @@ Open a pull request that adds `list/@acme/weather.json`:
 ```
 
 - `name` is the module's name. The file's path repeats it.
-- `address` is where you published the module: a registry named by a public domain name, such as `ghcr.io`. The check refuses an IP address, and a name it can tell is not public, such as `localhost` or a name that ends in `.local` or `.internal`.
+- `address` is where you published the module: a container registry named by a public domain name, such as `ghcr.io`. The check refuses an IP address, and a name it can tell is not public, such as `localhost` or a name that ends in `.local` or `.internal`.
 - `hosts` is the same list as `lf.reaches` in your `package.json`, spelled the same way. listen-fire compares them letter for letter, so `API.weather.example` does not match `api.weather.example`. A host is a plain name in lower case: no `*`, no port. Write a name with letters outside ASCII in its punycode form.
 - `source` is an `https://` link to the module's source, for the people who review it.
 - `versions` holds the line that publish printed.
@@ -73,7 +73,7 @@ A new module, a new host and a new address each need a reviewer. They read your 
 - The name does not pass itself off as someone else's.
 - `listen-fire modules test` passes in your source repository.
 
-A review reads source. Nobody can prove that a published file was built from it. What listen-fire enforces is the checksum and the hosts this list records.
+A review reads source. Nobody can prove that a published file was built from it. What listen-fire enforces is the checksum and the hosts this registry records.
 
 Once the pull request is merged, anyone can add the module by name.
 
@@ -106,4 +106,4 @@ A module's name never changes. A new name is a new file, reviewed as a new modul
 
 Only a maintainer removes a version or a module's file, by hand: for example, a release found to be harmful. The check fails a pull request that does it, and one that adds a removed version or module again. [MAINTAINING.md](MAINTAINING.md) says how a maintainer removes one, and restores one.
 
-A project that has a removed version keeps running it, because its `lf.lock` pins that exact file. Updating and adding by name no longer offer the version. When a module's file is removed, adding it by name stops, and updating it says it is no longer in the list.
+A project that has a removed version keeps running it, because its `lf.lock` pins that exact file. Updating and adding by name no longer offer the version. When a module's file is removed, adding it by name stops, and updating it says it is no longer listed.
