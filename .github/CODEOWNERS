@@ -1,0 +1,6 @@
+# Every path outside list/ needs the owner's review, once the branch rule
+# requires review from code owners: the scripts, the workflow, programs.json
+# and this file. Entries under list/ have no owner, so any maintainer reviews
+# them, helped by the check.
+* @hstanford
+/list/

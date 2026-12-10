@@ -1,0 +1,83 @@
+name: check
+# Checks each entry of list/ that a change touches, with
+# scripts/check-pull-request.sh: the entry on its own, against main and every
+# earlier copy of it on main, and `listen-fire add` of each version the change
+# adds, with the release programs.json names. "list checked" is the one job a
+# branch rule requires. Its summary starts with one of two sentences:
+# "Only new versions, and listen-fire accepted each one." or "A maintainer
+# reads every line below."
+#
+# What pull_request_target depends on here: no secret, a token that can only
+# read, and nothing from the pull request run. On pull_request, the workflow
+# and the scripts would come from the pull request, so a pull request could
+# edit its own check. On pull_request_target, GitHub takes this file from the base
+# branch, and the job checks out the base branch: every script, programs.json
+# and the program come from main. The pull request's head commit is fetched
+# into that checkout as git objects only, and never checked out. Only
+# scripts/read-change.mjs reads it, through git, and nothing of it is ever run,
+# sourced, installed or given to an interpreter.
+#
+# Each of these three would break what it depends on. Never add any of them:
+#   1. a secret, an environment, or any permission beyond `contents: read`;
+#   2. a step that checks out the pull request's tree, or runs, sources or
+#      installs anything from it, or that puts text from the pull request (its
+#      title, its branch, a file name) into shell text;
+#   3. a pull_request or merge_group trigger. Each runs the pull request's own
+#      copy of this file and the scripts. If GitHub does not count this run as
+#      the required check, fix the repository's settings, never the triggers.
+on:
+  pull_request_target:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run; each push to main runs to the end.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
+jobs:
+  checked:
+    name: list checked
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+
+    steps:
+      # Actions are pinned by version, not yet by commit: reading each commit needs the network.
+      - name: Check out main, with its history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the pull request's head commit, as data, with no checkout
+        if: github.event_name == 'pull_request_target'
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: scripts/fetch-pull-request.sh . "$NUMBER" "$HEAD_COMMIT"
+      # From v5, setup-node caches by default: turn its cache off when upgrading it past v4.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Install the listen-fire release programs.json names
+        id: program
+        run: |
+          program="$(scripts/program.sh "$RUNNER_TEMP/listen-fire")"
+          echo "path=$program" >> "$GITHUB_OUTPUT"
+      - name: Check the pull request
+        if: github.event_name == 'pull_request_target'
+        env:
+          LF_PROGRAM: ${{ steps.program.outputs.path }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-pull-request.sh . "$HEAD_COMMIT"
+      - name: Check the push to main
+        if: github.event_name == 'push'
+        env:
+          LF_PROGRAM: ${{ steps.program.outputs.path }}
+          BEFORE: ${{ github.event.before }}
+        run: scripts/check-pull-request.sh --push . "$BEFORE"
