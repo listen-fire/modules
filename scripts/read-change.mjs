@@ -27,6 +27,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { ROLES } from './roles.mjs';
 
 // The program reads at most this much of an entry.
 const MOST_BYTES = 64 * 1024;
@@ -34,7 +35,8 @@ const MOST_BYTES = 64 * 1024;
 const MOST_LISTING = 64 * 1024 * 1024;
 const MOST_SHOWN = 20;
 const PART = '[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?';
-const ENTRY_PATH = new RegExp(`^list/@${PART}/${PART}\\.json$`);
+// An entry sits at list/@<scope>/<name>.json, or at list/<role>=@<scope>/<name>.json when its module fills a role.
+const ENTRY_PATH = new RegExp(`^list/(?:(?:${ROLES.join('|')})=)?@${PART}/${PART}\\.json$`);
 const KEEP = 'list/.gitkeep';
 const PLAIN_FILE = '100644';
 
@@ -159,7 +161,7 @@ for (const path of paths) {
     const empty = keep !== undefined && keep.mode === PLAIN_FILE && keep.type === 'blob' && gitText(repo, ['cat-file', '-s', keep.object]) === '0';
     if (!empty) refused.push(`${shown(path)}: expected list/.gitkeep to stay an empty file. It only keeps the folder.`);
   } else if (!ENTRY_PATH.test(path)) {
-    refused.push(`${shown(path)}: expected only entries under list/, each at list/@<scope>/<name>.json, in lower case. This path is not one.`);
+    refused.push(`${shown(path)}: expected only entries under list/, each at list/@<scope>/<name>.json, or at list/<role>=@<scope>/<name>.json when the module fills one of the roles ${ROLES.join(', ')}, in lower case. This path is not one.`);
   } else {
     entryPaths.push(path);
   }

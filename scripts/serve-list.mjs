@@ -8,7 +8,8 @@
 // It listens on 127.0.0.1 at a port the system picks, prints
 // `listening http://127.0.0.1:<port>/list` once it answers, and ends on
 // SIGTERM or when its parent ends. It answers a GET of a plain file inside
-// list/ with 200, and anything else with 404: it follows no link and serves
+// list/ with 200 (a role entry too: `GET /list/limiter=@acme/postgres.json`, the
+// path the program asks for), and anything else with 404: it follows no link and serves
 // nothing outside list/.
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
