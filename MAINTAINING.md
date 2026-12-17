@@ -21,6 +21,16 @@ Only the people the ruleset on `main` names may push to `main` directly, or merg
 - restoring a version or module;
 - changing the scripts or the workflow.
 
+## Reviewing a module that fills a role
+
+A module that fills a role is added as `limiter=@acme/postgres`. Its file is `list/limiter=@acme/postgres.json`, with `"role": "limiter"` and `"name": "@acme/postgres"`. [CONTRIBUTING.md](CONTRIBUTING.md) shows the whole file.
+
+- The check refuses a role that is not one of the ten, a `name` that holds a role, a path and a `role` that disagree, and a name under `@builtin/`. Its message says what the file should hold.
+- Read a role module's source as you read any new module's. It fills a part of the host, so read what it does with the data the host gives it, as well as the hosts it lists.
+- Every command on this page takes the role's path: `node scripts/check-entry.mjs . list/limiter=@acme/postgres.json`, and `git log -p -- list/limiter=@acme/postgres.json`. The commit message says the written name: `remove limiter=@acme/postgres 0.2.0: <why>`.
+- A change that adds or drops `role` in an existing file fails the check. A role never changes, so ask for a new file.
+- `node --test test/roles.test.mjs` runs the cases for role entries, on this machine, with no network and no listen-fire program.
+
 ## Removing a harmful version or module
 
 Remove one version when that release is broken. When the author or their container registry is the threat, remove the whole module. Otherwise the author can list the same code as their next version, in a pull request of one line that gets "Only new versions". A removed module cannot come back through a pull request.
@@ -54,7 +64,7 @@ The check of a pull request runs the scripts on `main`, never the pull request's
 
 1. Open a pull request with the change.
 2. Someone other than its author reads every file it changes, and approves it. `.github/CODEOWNERS` makes the owner the reviewer of every path outside `list/`, so the owner reads it. When the owner wrote the change, GitHub does not let them approve it, so another maintainer reads every file and approves it.
-3. Run the proof script, `scripts/against-local-engine.sh <engine checkout> <listen-fire program>`. It runs the check on pull requests and pushes made on this machine, against the engine's fake container registry, with no network. It needs `ruby` (to read the workflow), Node 24.23.0 (the version in `.nvmrc`), an engine checkout with its weather test module built, and a listen-fire built from that checkout. It ends with `== every step passed`.
+3. Run `node --test test/roles.test.mjs`, then the proof script, `scripts/against-local-engine.sh <engine checkout> <listen-fire program>`. It runs the check on pull requests and pushes made on this machine, against the engine's fake container registry, with no network. It needs `ruby` (to read the workflow), Node 24.23.0 (the version in `.nvmrc`), an engine checkout with its weather test module built, and a listen-fire built from that checkout. It ends with `== every step passed`.
 4. Merge the pull request, going around the branch rule.
 5. The push to `main` runs the new scripts, and adds the newest version of every module again.
 

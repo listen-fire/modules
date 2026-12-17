@@ -45,6 +45,34 @@ Open a pull request that adds `list/@acme/weather.json`:
 
 Write the file as above: two spaces of indent, the fields in this order, and the newest version first. If yours differs, the check prints the file as it should be.
 
+## A module that fills a role
+
+Some modules fill a role on the host: a rate limiter, a file store, a model provider. People add one with the role in front of its name, `listen-fire add limiter=@acme/postgres`. Its file has the role in front of the scope, and a `role` field:
+
+`list/limiter=@acme/postgres.json`
+
+```json
+{
+  "name": "@acme/postgres",
+  "role": "limiter",
+  "address": "ghcr.io/acme/postgres",
+  "hosts": [],
+  "source": "https://github.com/acme/postgres",
+  "versions": {
+    "0.1.0": "sha256:5a4cbd87…"
+  }
+}
+```
+
+- `role` is one of `models`, `judge`, `store`, `files`, `limiter`, `browser`, `wake`, `ocr`, `secrets` and `movements`. A module that fills no role leaves it out.
+- `name` stays the plain name, `@acme/postgres`. The check refuses a `name` with the role in it.
+- The path and the fields say the same thing. The check refuses a file with a `role` at `list/@acme/postgres.json`, and a file with no `role` at `list/limiter=@acme/postgres.json`.
+- A name under `@builtin/` is refused. That scope is kept for the parts built into listen-fire.
+- The check runs `listen-fire add limiter=@acme/postgres@<version> --yes`, so the program also checks that the module's own manifest says the same name and role.
+- A module's role never changes in the list, as its name never does. A module with another role is a new file, reviewed as a new module.
+
+Everything else on this page is the same for a module with a role.
+
 ## 3. The check
 
 A check runs on every pull request. It reads only `list/`, so a pull request that changes any other file fails it: keep yours to the module's file, and bring your branch up to date with `main` if it is behind. For each file the pull request touches, the check:
