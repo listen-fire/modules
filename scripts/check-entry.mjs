@@ -18,7 +18,8 @@
 // Each failure goes to stderr and says what was expected and what was found,
 // and the exit code is 1. On success it prints one JSON object to stdout for
 // scripts/check-pull-request.sh:
-//   name        the module's name
+//   name        the module's name as written: with its role in front when the entry has one (limiter=@acme/postgres)
+//   role        the entry's role, or null
 //   prove       what to give `listen-fire add`, each with --yes: "<name>@<version>", or "<name>" for the newest
 //   added       the versions the change adds
 //   review      a sentence for each change a reviewer must read
@@ -27,12 +28,16 @@
 // fail: a maintainer removes a harmful release, or restores one, by hand.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ROLES } from './roles.mjs';
 
 // The program reads at most this much of an entry.
 const MOST_BYTES = 64 * 1024;
-const FIELDS = ['name', 'address', 'hosts', 'source', 'versions'];
+const FIELDS = ['name', 'role', 'address', 'hosts', 'source', 'versions'];
+const OPTIONAL = ['role'];
 const PART = '[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?';
 const NAME = new RegExp(`^@${PART}/${PART}$`);
+// A name that carries its role in front, as a command writes it: `limiter=@acme/postgres`.
+const NAME_WITH_ROLE = new RegExp(`^[a-z]+=@${PART}/${PART}$`);
 const LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
 const REGISTRY = new RegExp(`^(?:${LABEL}(?:\\.${LABEL})*|\\[::1\\])(?::[0-9]+)?$`);
 // A domain name's last label starts with a letter. Without one, a resolver may read the name as an IP address (127.1, 0x7f.1).
@@ -121,17 +126,37 @@ if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
 for (const field of Object.keys(entry)) {
   if (!FIELDS.includes(field)) fail(`Expected only the fields ${FIELDS.join(', ')}; found ${shown(field)} too.`);
 }
-for (const field of FIELDS) {
+for (const field of FIELDS.filter((field) => !OPTIONAL.includes(field))) {
   if (!(field in entry)) fail(`Expected the field "${field}"; found none.`);
 }
 if (failures.length > 0) stop();
 
-const { name, address, hosts, source, versions } = entry;
+const { name, role, address, hosts, source, versions } = entry;
+const hasRole = 'role' in entry;
 
-if (typeof name !== 'string' || !NAME.test(name)) {
+let roleOk = true;
+if (hasRole && (typeof role !== 'string' || !ROLES.includes(role))) {
+  roleOk = false;
+  fail(`Expected "role" to be one of ${ROLES.join(', ')}, or left out for an adapter or a plugin; found ${shown(role)}.`);
+}
+if (typeof name === 'string' && NAME_WITH_ROLE.test(name)) {
+  const [held, plain] = name.split('=');
+  fail(`Expected "name" to be the plain name, with no role in it; found ${shown(name)}. Write "name": ${shown(plain)} and "role": ${shown(held)}.`);
+} else if (typeof name !== 'string' || !NAME.test(name)) {
   fail(`Expected "name" to be a module name such as "@acme/weather": lower case letters, digits, "-", "_" and ".", each part starting and ending with a letter or a digit; found ${shown(name)}.`);
-} else if (path !== `list/${name}.json`) {
-  fail(`Expected the entry for ${name} at list/${name}.json; found it here.`);
+} else if (name.startsWith('@builtin/')) {
+  fail(`Expected "name" outside the scope @builtin, which is kept for the parts built into listen-fire; found ${shown(name)}. A listed module takes another scope.`);
+} else if (roleOk) {
+  const plainPath = `list/${name}.json`;
+  const rolePath = hasRole ? `list/${role}=${name}.json` : undefined;
+  if (hasRole && path === plainPath) {
+    fail(`Expected the entry for ${role}=${name} at ${rolePath}, because it has "role": ${shown(role)}; found it at ${plainPath}. An entry that fills a role sits in a folder that starts with the role. Move the file, or take "role" out if the module fills no role.`);
+  } else if (!hasRole && /^list\/[a-z]+=@/.test(path) && path.endsWith(`=${name}.json`)) {
+    const held = path.slice('list/'.length, path.indexOf('='));
+    fail(`Expected the entry for ${name} at ${plainPath}, because it has no "role"; found it at ${path}. A path with a role in front holds an entry whose "role" is ${shown(held)}. Add that "role" to the entry, or move the file.`);
+  } else if (path !== (rolePath ?? plainPath)) {
+    fail(`Expected the entry for ${hasRole ? `${role}=${name}` : name} at ${rolePath ?? plainPath}; found it here.`);
+  }
 }
 
 if (typeof address !== 'string') {
@@ -215,16 +240,19 @@ const newestFirst = Object.keys(versions).sort((a, b) => compare(b, a));
 
 // One way to write an entry, with the newest version first: a release then adds
 // exactly one line, and a version cannot be written twice with two checksums.
+const fieldOrder = FIELDS.filter((field) => hasRole || !OPTIONAL.includes(field));
 const written = `${JSON.stringify(
-  { name, address, hosts, source, versions: Object.fromEntries(newestFirst.map((version) => [version, versions[version]])) },
+  { name, ...(hasRole ? { role } : {}), address, hosts, source, versions: Object.fromEntries(newestFirst.map((version) => [version, versions[version]])) },
   null,
   2,
 )}\n`;
 if (text !== written) {
-  fail(`Expected the entry written with two spaces of indent, the fields in the order ${FIELDS.join(', ')}, and the newest version first; found it written another way. Write it as:\n${written}`);
+  fail(`Expected the entry written with two spaces of indent, the fields in the order ${fieldOrder.join(', ')}, and the newest version first; found it written another way. Write it as:\n${written}`);
   stop();
 }
 
+// The name as a command writes it: the role in front when the entry has one.
+const writtenName = hasRole ? `${role}=${name}` : name;
 const review = [];
 const maintainer = [];
 const added = [];
@@ -243,11 +271,11 @@ const RESTORE = 'Only a maintainer restores a removed version or entry, by hand,
 let prove;
 if (was === undefined) {
   if (history.deletedBy !== null) {
-    byHand(`${name} was in the list before, commit ${history.deletedBy} removed it, and this change adds it again.`, `Expected a removed entry to stay removed. ${RESTORE}`);
+    byHand(`${writtenName} was in the list before, commit ${history.deletedBy} removed it, and this change adds it again.`, `Expected a removed entry to stay removed. ${RESTORE}`);
   }
-  review.push(`${name} is new to the list. A reviewer reads its source at ${shown(source)}, and checks its hosts: ${hosts.map(shown).join(', ') || '(none)'}.`);
+  review.push(`${writtenName} is new to the list. A reviewer reads its source at ${shown(source)}, and checks its hosts: ${hosts.map(shown).join(', ') || '(none)'}.`);
   added.push(...newestFirst);
-  prove = newestFirst.map((version) => `${name}@${version}`);
+  prove = newestFirst.map((version) => `${writtenName}@${version}`);
 } else {
   let before;
   try {
@@ -263,42 +291,45 @@ if (was === undefined) {
   if (before.name !== name) {
     fail(`Expected "name" to stay ${shown(before.name)}, as it is at the base commit; found ${shown(name)}. A module's name never changes in the list.`);
   }
+  if (before.role !== (hasRole ? role : undefined)) {
+    fail(`Expected "role" to stay ${before.role === undefined ? 'absent' : shown(before.role)}, as it is at the base commit; found ${hasRole ? shown(role) : 'none'}. A module's role never changes in the list.`);
+  }
   const listed = typeof before.versions === 'object' && before.versions !== null && !Array.isArray(before.versions) ? before.versions : {};
   for (const [version, checksum] of Object.entries(listed)) {
     const expected = 'Expected a listed version to keep its checksum and stay. To release a change, publish a new version. Only a maintainer removes a version, by hand.';
     if (!(version in versions)) {
-      byHand(`${name} ${version} is listed at the base commit with ${checksum}, and this change removes it.`, expected);
+      byHand(`${writtenName} ${version} is listed at the base commit with ${checksum}, and this change removes it.`, expected);
     } else if (versions[version] !== checksum) {
-      byHand(`${name} ${version} is listed at the base commit with ${checksum}, and this change gives it ${versions[version]}.`, expected);
+      byHand(`${writtenName} ${version} is listed at the base commit with ${checksum}, and this change gives it ${versions[version]}.`, expected);
     }
   }
   added.push(...newestFirst.filter((version) => !(version in listed)));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   if (before.address !== address) {
-    review.push(`${name}'s address changes from ${shown(before.address)} to ${shown(address)}. A reviewer checks that the new address belongs to the module's author. Every listed version was added from it below.`);
+    review.push(`${writtenName}'s address changes from ${shown(before.address)} to ${shown(address)}. A reviewer checks that the new address belongs to the module's author. Every listed version was added from it below.`);
   }
   if (!same(before.hosts, hosts)) {
-    review.push(`${name}'s hosts change from ${shown(before.hosts)} to ${shown(hosts)}. A reviewer checks that each host belongs to the system the module is for.`);
+    review.push(`${writtenName}'s hosts change from ${shown(before.hosts)} to ${shown(hosts)}. A reviewer checks that each host belongs to the system the module is for.`);
   }
   if (before.source !== source) {
-    review.push(`${name}'s source changes from ${shown(before.source)} to ${shown(source)}. A reviewer reads the source at the new link.`);
+    review.push(`${writtenName}'s source changes from ${shown(before.source)} to ${shown(source)}. A reviewer reads the source at the new link.`);
   }
   if (before.address !== address || !same(before.hosts, hosts)) {
     // A new address must serve every listed release unchanged, and new hosts must still allow every listed release.
-    prove = newestFirst.map((version) => `${name}@${version}`);
+    prove = newestFirst.map((version) => `${writtenName}@${version}`);
   } else if (added.length > 0) {
-    prove = added.map((version) => `${name}@${version}`);
+    prove = added.map((version) => `${writtenName}@${version}`);
   } else {
-    prove = [name];
+    prove = [writtenName];
   }
 }
 // A version a maintainer removed, such as a harmful release, cannot come back as a new one.
 for (const version of added) {
   const gone = history.removed[version];
   if (gone !== undefined) {
-    byHand(`${name} ${version} was listed before with ${gone.checksum}, commit ${gone.removedBy} removed it, and this change adds it again.`, `Expected a removed version to stay removed. Publish a new version instead. ${RESTORE}`);
+    byHand(`${writtenName} ${version} was listed before with ${gone.checksum}, commit ${gone.removedBy} removed it, and this change adds it again.`, `Expected a removed version to stay removed. Publish a new version instead. ${RESTORE}`);
   }
 }
 if (failures.length > 0) stop();
 
-console.log(JSON.stringify({ name, prove, added, review, maintainer }));
+console.log(JSON.stringify({ name: writtenName, role: hasRole ? role : null, prove, added, review, maintainer }));
