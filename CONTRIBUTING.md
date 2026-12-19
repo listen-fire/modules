@@ -120,6 +120,33 @@ The check adds 0.2.0, and the summary of "list checked" starts `Only new version
 
 Never publish a different file under a version that is already listed. listen-fire refuses it, because its checksum no longer matches. Publish a new version instead.
 
+## A module that cannot name the hosts it reaches
+
+Most modules name every host they send requests to, in `lf.reaches` and in `hosts`. Declare `reachesAnyHost` only when the vendor does not document a host your module must reach. For example, Attio answers a file download with a signed link on a host its documentation does not name.
+
+Add the same field to your `package.json` under `lf`, and to your entry, in the same words:
+
+```json
+{
+  "name": "@acme/files",
+  "address": "ghcr.io/acme/files",
+  "hosts": [
+    "api.acme.example"
+  ],
+  "reachesAnyHost": "Acme answers a file download with a signed link on a host its documentation does not name.",
+  "source": "https://github.com/acme/files",
+  "versions": {
+    "0.1.0": "sha256:5a4cbd87…"
+  }
+}
+```
+
+- `reachesAnyHost` is one sentence of 1 to 300 characters that says why the module cannot name its hosts. It is not `true` and not `false`: any text is a sentence, including the text `false`.
+- Keep every host you can name in `hosts`. The field adds to that list. It does not replace it.
+- The field sits after `hosts` and before `source`.
+- The check refuses a value that is not text, an empty value, a value of only spaces, and a value over 300 characters. It also refuses a misspelling such as `reachesAnyhost`, and says the right spelling.
+- A reviewer reads your sentence, and a change to it, as a change to the module's reach. Every listed version is added again when the field appears, changes or goes.
+
 ## Changing the hosts or the address
 
 If a new version sends requests to a new host, the same pull request adds the host to `hosts`, and a reviewer reads that change. A project that has the module does not take that version by updating. The person runs `listen-fire add @acme/weather@<version>`, which shows the new host and asks.

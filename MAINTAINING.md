@@ -31,6 +31,17 @@ A module that fills a role is added as `limiter=@acme/postgres`. Its file is `li
 - A change that adds or drops `role` in an existing file fails the check. A role never changes, so ask for a new file.
 - `node --test test/roles.test.mjs` runs the cases for role entries, on this machine, with no network and no listen-fire program.
 
+## Reviewing a module that reaches any host
+
+A module may declare `"reachesAnyHost": "<one sentence of why>"` in its entry and in its own manifest. [CONTRIBUTING.md](CONTRIBUTING.md) shows the entry.
+
+- The check accepts text of 1 to 300 characters. It refuses `true`, `false`, an empty value, a value of only spaces, a value that is not text, and a misspelled name. The text `false` is a sentence, so it passes.
+- For a new entry, the check prints a line that starts with the module's name and "may send requests to ANY host", with the sentence. When the field appears, changes or goes, it prints a line that says so, and adds every listed version again.
+- The sentence is the author's text. The check prints it with control characters and line breaks as escapes, so read the entry file for the real text.
+- Before you accept it, confirm that the sentence says why the module cannot name its hosts, and that the vendor documents no host for this. Read where the source sends each request. Check that the module's own manifest declares the same field with the same text. The check cannot read the manifest. `listen-fire add` refuses a module whose manifest and entry differ.
+- Ask the author to keep every host they can name in `hosts`.
+- `node --test test/check-entry.test.mjs` runs the cases for this field, on this machine, with no network and no listen-fire program.
+
 ## Removing a harmful version or module
 
 Remove one version when that release is broken. When the author or their container registry is the threat, remove the whole module. Otherwise the author can list the same code as their next version, in a pull request of one line that gets "Only new versions". A removed module cannot come back through a pull request.

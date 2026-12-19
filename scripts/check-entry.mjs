@@ -32,8 +32,10 @@ import { ROLES } from './roles.mjs';
 
 // The program reads at most this much of an entry.
 const MOST_BYTES = 64 * 1024;
-const FIELDS = ['name', 'role', 'address', 'hosts', 'source', 'versions'];
-const OPTIONAL = ['role'];
+const FIELDS = ['name', 'role', 'address', 'hosts', 'reachesAnyHost', 'source', 'versions'];
+const OPTIONAL = ['role', 'reachesAnyHost'];
+// A reason is 1 to this many characters, as the engine reads lf.reachesAnyHost.
+const MOST_REASON = 300;
 const PART = '[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?';
 const NAME = new RegExp(`^@${PART}/${PART}$`);
 // A name that carries its role in front, as a command writes it: `limiter=@acme/postgres`.
@@ -124,15 +126,23 @@ if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
 }
 
 for (const field of Object.keys(entry)) {
-  if (!FIELDS.includes(field)) fail(`Expected only the fields ${FIELDS.join(', ')}; found ${shown(field)} too.`);
+  if (FIELDS.includes(field)) continue;
+  // A field that differs from "reachesAnyHost" only in case or "_" or "-" is a slip, and the engine would ignore it.
+  const slip = field.replace(/[_-]/g, '').toLowerCase() === 'reachesanyhost' ? ` The field that lets a module reach hosts it cannot name is spelled "reachesAnyHost".` : '';
+  fail(`Expected only the fields ${FIELDS.join(', ')}; found ${shown(field)} too.${slip}`);
 }
 for (const field of FIELDS.filter((field) => !OPTIONAL.includes(field))) {
   if (!(field in entry)) fail(`Expected the field "${field}"; found none.`);
 }
 if (failures.length > 0) stop();
 
-const { name, role, address, hosts, source, versions } = entry;
+const { name, role, address, hosts, reachesAnyHost, source, versions } = entry;
 const hasRole = 'role' in entry;
+const hasAnyHost = 'reachesAnyHost' in entry;
+
+if (hasAnyHost && (typeof reachesAnyHost !== 'string' || reachesAnyHost.trim() === '' || [...reachesAnyHost].length > MOST_REASON)) {
+  fail(`Expected "reachesAnyHost" to be a sentence of 1 to ${MOST_REASON} characters that says why this module cannot name its hosts, or left out; found ${shown(reachesAnyHost)}.`);
+}
 
 let roleOk = true;
 if (hasRole && (typeof role !== 'string' || !ROLES.includes(role))) {
@@ -240,9 +250,9 @@ const newestFirst = Object.keys(versions).sort((a, b) => compare(b, a));
 
 // One way to write an entry, with the newest version first: a release then adds
 // exactly one line, and a version cannot be written twice with two checksums.
-const fieldOrder = FIELDS.filter((field) => hasRole || !OPTIONAL.includes(field));
+const fieldOrder = FIELDS.filter((field) => field in entry);
 const written = `${JSON.stringify(
-  { name, ...(hasRole ? { role } : {}), address, hosts, source, versions: Object.fromEntries(newestFirst.map((version) => [version, versions[version]])) },
+  { name, ...(hasRole ? { role } : {}), address, hosts, ...(hasAnyHost ? { reachesAnyHost } : {}), source, versions: Object.fromEntries(newestFirst.map((version) => [version, versions[version]])) },
   null,
   2,
 )}\n`;
@@ -268,12 +278,23 @@ if (historyFile !== undefined) {
 }
 const RESTORE = 'Only a maintainer restores a removed version or entry, by hand, as MAINTAINING.md says.';
 
+// The reviewer's lines for a module that says it reaches hosts it cannot name. The reason is the author's text, so it is shown escaped.
+function anyHostLine(who, reason) {
+  return `${who} may send requests to ANY host. It says why: ${shown(reason)}. A reviewer confirms that the vendor documents no host for this, and reads where the source sends each request.`;
+}
+function anyHostChange(who, was, now) {
+  return was === undefined
+    ? `${who} now says it may send requests to ANY host. It says why: ${shown(now)}. A reviewer confirms that the vendor documents no host for this, and reads where the source sends each request. Every listed version is added again.`
+    : `${who}'s reason for sending requests to any host changes from ${shown(was)} to ${shown(now)}. A reviewer reads the new reason, and checks that it is still true of the source.`;
+}
+
 let prove;
 if (was === undefined) {
   if (history.deletedBy !== null) {
     byHand(`${writtenName} was in the list before, commit ${history.deletedBy} removed it, and this change adds it again.`, `Expected a removed entry to stay removed. ${RESTORE}`);
   }
   review.push(`${writtenName} is new to the list. A reviewer reads its source at ${shown(source)}, and checks its hosts: ${hosts.map(shown).join(', ') || '(none)'}.`);
+  if (hasAnyHost) review.push(anyHostLine(writtenName, reachesAnyHost));
   added.push(...newestFirst);
   prove = newestFirst.map((version) => `${writtenName}@${version}`);
 } else {
@@ -311,10 +332,17 @@ if (was === undefined) {
   if (!same(before.hosts, hosts)) {
     review.push(`${writtenName}'s hosts change from ${shown(before.hosts)} to ${shown(hosts)}. A reviewer checks that each host belongs to the system the module is for.`);
   }
+  if (before.reachesAnyHost !== reachesAnyHost) {
+    review.push(
+      hasAnyHost
+        ? `${anyHostChange(writtenName, before.reachesAnyHost, reachesAnyHost)}`
+        : `${writtenName} no longer says it may send requests to any host. It said ${shown(before.reachesAnyHost)}. A reviewer checks that the module's own lf.reachesAnyHost is gone too. Every listed version is added again.`,
+    );
+  }
   if (before.source !== source) {
     review.push(`${writtenName}'s source changes from ${shown(before.source)} to ${shown(source)}. A reviewer reads the source at the new link.`);
   }
-  if (before.address !== address || !same(before.hosts, hosts)) {
+  if (before.address !== address || !same(before.hosts, hosts) || before.reachesAnyHost !== reachesAnyHost) {
     // A new address must serve every listed release unchanged, and new hosts must still allow every listed release.
     prove = newestFirst.map((version) => `${writtenName}@${version}`);
   } else if (added.length > 0) {
