@@ -1,21 +1,38 @@
 name: check
-# Checks each entry of list/ that a change touches, with
-# scripts/check-pull-request.sh: the entry on its own, against main and every
-# earlier copy of it on main, and `listen-fire add` of each version the change
-# adds, with the release programs.json names. "list checked" is the one job a
-# branch rule requires. Its summary starts with one of two sentences:
-# "Only new versions, and listen-fire accepted each one." or "A maintainer
-# reads every line below."
+# Checks each entry of list/ that a change touches, in three jobs:
+#   "entries checked": scripts/check-pull-request.sh, the entry on its own,
+#     against main and every earlier copy of it on main, and `listen-fire add`
+#     of each component version the change adds, with the release
+#     programs.json names. Its summary starts with one of two sentences:
+#     "Only new versions, and listen-fire accepted each one." or "A maintainer
+#     reads every line below." Its output "node" lists the Node versions the
+#     change adds, which that release cannot install.
+#   "node version checked": one job for each of those Node versions,
+#     scripts/check-node-version.sh. It fetches the version from the npm
+#     registry, installs it the way listen-fire add does with install scripts
+#     off, and proves every fact of the entry. Its summary is the facts, for a
+#     reviewer. When a listen-fire release knows the Node kind, the install step
+#     inside it becomes `listen-fire add` (scripts/install-like-listen-fire.mjs).
+#   "list checked": scripts/list-checked.sh. It works out again, from the git
+#     objects and not from another job's output, which Node versions the
+#     change sends, and passes only when "entries checked" passed and, if the
+#     change sends any Node version, "node version checked" passed (a Node job
+#     skipped, cancelled or absent then fails it). It is the one job a branch
+#     rule requires.
 #
 # What pull_request_target depends on here: no secret, a token that can only
 # read, and nothing from the pull request run. On pull_request, the workflow
 # and the scripts would come from the pull request, so a pull request could
 # edit its own check. On pull_request_target, GitHub takes this file from the base
-# branch, and the job checks out the base branch: every script, programs.json
+# branch, and each job checks out the base branch: every script, programs.json
 # and the program come from main. The pull request's head commit is fetched
 # into that checkout as git objects only, and never checked out. Only
 # scripts/read-change.mjs reads it, through git, and nothing of it is ever run,
-# sourced, installed or given to an interpreter.
+# sourced, installed or given to an interpreter. The Node job installs a
+# package from the npm registry with npm, with install scripts off, in a
+# scratch folder; it reads the package's JSON and tar bytes and never runs a
+# file of it. `permissions` below holds for every job, so none can write, and
+# none holds a secret: npm runs with a scratch home and no token.
 #
 # Each of these three would break what it depends on. Never add any of them:
 #   1. a secret, an environment, or any permission beyond `contents: read`;
@@ -42,10 +59,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 
 jobs:
-  checked:
-    name: list checked
+  entries:
+    name: entries checked
     timeout-minutes: 30
     runs-on: ubuntu-latest
+    outputs:
+      node: ${{ steps.pull-request.outputs.node || steps.push.outputs.node }}
 
     steps:
       # Actions are pinned by version, not yet by commit: reading each commit needs the network.
@@ -70,14 +89,86 @@ jobs:
           program="$(scripts/program.sh "$RUNNER_TEMP/listen-fire")"
           echo "path=$program" >> "$GITHUB_OUTPUT"
       - name: Check the pull request
+        id: pull-request
         if: github.event_name == 'pull_request_target'
         env:
           LF_PROGRAM: ${{ steps.program.outputs.path }}
           HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: scripts/check-pull-request.sh . "$HEAD_COMMIT"
       - name: Check the push to main
+        id: push
         if: github.event_name == 'push'
         env:
           LF_PROGRAM: ${{ steps.program.outputs.path }}
           BEFORE: ${{ github.event.before }}
         run: scripts/check-pull-request.sh --push . "$BEFORE"
+
+  node:
+    name: node version checked
+    needs: entries
+    # Each item is {"path", "version"}, read by scripts/check-entry.mjs by their forms; each reaches the step through env: only.
+    if: needs.entries.result == 'success' && needs.entries.outputs.node != '' && needs.entries.outputs.node != '[]'
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.entries.outputs.node) }}
+
+    steps:
+      - name: Check out main, with its history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the pull request's head commit, as data, with no checkout
+        if: github.event_name == 'pull_request_target'
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: scripts/fetch-pull-request.sh . "$NUMBER" "$HEAD_COMMIT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Check the Node version
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          ENTRY: ${{ matrix.path }}
+          VERSION: ${{ matrix.version }}
+        run: scripts/check-node-version.sh . "$COMMIT" "$ENTRY" "$VERSION"
+
+  checked:
+    name: list checked
+    needs: [entries, node]
+    if: always()
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out main, with its history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the pull request's head commit, as data, with no checkout
+        if: github.event_name == 'pull_request_target'
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: scripts/fetch-pull-request.sh . "$NUMBER" "$HEAD_COMMIT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Every job of the check passed, for the Node versions this change sends
+        env:
+          ENTRIES: ${{ needs.entries.result }}
+          NODE: ${{ needs.node.result }}
+          EVENT: ${{ github.event_name }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request_target ]; then
+            scripts/list-checked.sh . "$HEAD_COMMIT"
+          else
+            scripts/list-checked.sh --push . "$BEFORE"
+          fi

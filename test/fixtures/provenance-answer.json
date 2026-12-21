@@ -1,0 +1,27 @@
+{
+  "attestations": [
+    {
+      "predicateType": "https://slsa.dev/provenance/v1",
+      "bundle": {
+        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+        "verificationMaterial": { "tlogEntries": [], "certificate": { "rawBytes": "CERTIFICATE" } },
+        "dsseEnvelope": {
+          "payloadType": "application/vnd.in-toto+json",
+          "payload": "STATEMENT",
+          "signatures": [{ "sig": "a fixture: not a signature", "keyid": "" }]
+        }
+      }
+    },
+    {
+      "predicateType": "https://github.com/npm/attestation/tree/main/specs/publish/v0.1",
+      "bundle": {
+        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+        "dsseEnvelope": {
+          "payloadType": "application/vnd.in-toto+json",
+          "payload": "PUBLISH_STATEMENT",
+          "signatures": [{ "sig": "a fixture: not a signature", "keyid": "SHA256:fixture" }]
+        }
+      }
+    }
+  ]
+}

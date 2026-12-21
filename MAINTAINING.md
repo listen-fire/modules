@@ -42,6 +42,21 @@ A module may declare `"reachesAnyHost": "<one sentence of why>"` in its entry an
 - Ask the author to keep every host they can name in `hosts`.
 - `node --test test/check-entry.test.mjs` runs the cases for this field, on this machine, with no network and no listen-fire program.
 
+## Reviewing a module that runs on Node
+
+A version in an entry's `node` block is an npm package that runs as a program of its own: listen-fire does not limit what it reaches, reads or starts. [CONTRIBUTING.md](CONTRIBUTING.md) shows the entry.
+
+- The run has three jobs. "entries checked" reads every entry as before, and adds each component version with `listen-fire add`. "node version checked" runs once for each Node version the change adds. "list checked" works out again from the pull request's commits which Node versions it sends, and passes only when "entries checked" passed and, if it sends any, "node version checked" passed; it is the required check, as before.
+- The Node job's summary has three parts, each under its heading. "What this check measured or compared": what it installs, the size, the install scripts npm did not run, the repository and commit, and one sentence of what npm verified and what nothing verified. "What the package itself declares": the Node it needs and the hosts it names, read from what npm unpacked, with the sentence that nothing limits the module to those hosts and nothing checks them against what the module does. "What the entry's author states, and nothing checks": the source link, the reason for any host, and the key sentence. Read all three before you merge.
+- An entry for a module that may reach any host is written with the any host sentence (`reachesAnyHost`) and `"hosts": []`. The check requires that pair; listen-fire's reader accepts it.
+- "source <repository> at <commit>" says who signed the file. A publisher who controls a repository and a workflow gets a real certificate naming that repository and commit for any bytes they publish. That the source at that commit produces the published file is your reading, not the check's.
+- Left as they are: the check and `npm audit signatures` fetch the provenance bundle in two separate requests and never compare them. A push by a maintainer that touches a file outside `list/`, or changes the hosts of an entry with more than 20 Node versions, fails the cap of 20; split it.
+- The limits of 214 characters on a name and 64 on a version apply to an entry with a `node` block only; a component entry is judged as before.
+- What the job compares: the file is the one the entry's integrity names; it carries its shrinkwrap; the install `listen-fire add` does places exactly that tree and nothing else in any `node_modules` folder; the package.json and shrinkwrap npm placed are byte for byte the ones the check read; each fact equals what npm placed; the provenance statement is about this file, and its signing certificate names the entry's repository and commit; `npm audit signatures --json` names the version as verified.
+- What it cannot prove: that the source does what it says, that the module reaches only the hosts it declares, and what the key sentence claims. Read the source for those.
+- Today the job's install step mirrors `listen-fire add` (`scripts/install-like-listen-fire.mjs`), because no listen-fire release knows the Node kind. When `programs.json` names one, the install step runs that release instead.
+- `node --test test/node-entry.test.mjs test/node-version.test.mjs test/node-provenance.test.mjs test/list-checked.test.mjs test/workflow.test.mjs` runs the cases on this machine, against a registry on 127.0.0.1, with no network. The provenance answer there is a fixture with a stand in certificate, not signed, so `npm audit signatures` cannot pass in the tests.
+
 ## Removing a harmful version or module
 
 Remove one version when that release is broken. When the author or their container registry is the threat, remove the whole module. Otherwise the author can list the same code as their next version, in a pull request of one line that gets "Only new versions". A removed module cannot come back through a pull request.
@@ -75,7 +90,7 @@ The check of a pull request runs the scripts on `main`, never the pull request's
 
 1. Open a pull request with the change.
 2. Someone other than its author reads every file it changes, and approves it. `.github/CODEOWNERS` makes the owner the reviewer of every path outside `list/`, so the owner reads it. When the owner wrote the change, GitHub does not let them approve it, so another maintainer reads every file and approves it.
-3. Run `node --test test/roles.test.mjs`, then the proof script, `scripts/against-local-engine.sh <engine checkout> <listen-fire program>`. It runs the check on pull requests and pushes made on this machine, against the engine's fake container registry, with no network. It needs `ruby` (to read the workflow), Node 24.23.0 (the version in `.nvmrc`), an engine checkout with its weather test module built, and a listen-fire built from that checkout. It ends with `== every step passed`.
+3. Run `node --test test/*.test.mjs`, then the proof script, `scripts/against-local-engine.sh <engine checkout> <listen-fire program>`. It runs the check on pull requests and pushes made on this machine, against the engine's fake container registry, with no network. It needs `ruby` (to read the workflow), Node 24.23.0 (the version in `.nvmrc`), an engine checkout with its weather test module built, and a listen-fire built from that checkout. It ends with `== every step passed`.
 4. Merge the pull request, going around the branch rule.
 5. The push to `main` runs the new scripts, and adds the newest version of every module again.
 
@@ -102,7 +117,7 @@ The check runs on GitHub's `pull_request_target` event, so it runs `main`'s copy
    2. an approval is dismissed when new commits are pushed;
    3. an approval is needed for the most recent push, so the person who pushed it cannot be the one who approves it;
    4. review from code owners is required;
-   5. the check "list checked" is required, from GitHub Actions;
+   5. the check "list checked" is required, from GitHub Actions. It is the last of the workflow's three jobs, and passes only when the other two did;
    6. a branch must be up to date with `main` before it is merged. The check compares the pull request's head with `main`, and that head is what merges only when the branch contains `main`;
    7. force pushes and deleting `main` are blocked;
    8. only named maintainers may go around it.

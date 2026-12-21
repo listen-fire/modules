@@ -40,11 +40,24 @@ To use your own copy of the registry, set `LF_MODULES_LIST` to the address of it
 
 ## What the registry holds
 
-The `list` folder holds one small file for each module, named after it: `list/@acme/weather.json`. The file says three things:
+The `list` folder holds one small file for each module, named after it: `list/@acme/weather.json`. Each version in it is one of two kinds, and the block it sits in says which.
+
+**A WebAssembly component** (`versions`). listen-fire runs it inside its own process, and sends its web requests only to the hosts it declares. The file says:
 
 - where the module is published, such as `ghcr.io/acme/weather`;
 - the hosts the module may send requests to;
-- every version the author released, each with the checksum of that release.
+- each version, with the checksum of that release.
+
+**A Node module** (`node`). npm installs it and its packages on your machine, as your user, and it runs as a program of its own. listen-fire does not limit what it does: it can reach any address, read and write any file your user can, and start other programs. The file says, for each version:
+
+- the npm package and the version, with the checksum of its file;
+- how many packages npm installs, and how many bytes they take on the disk;
+- the packages that declare an install script, which npm does not run;
+- the repository and the commit it was built from, as the signing certificate of npm's provenance gives them;
+- the Node versions it runs on;
+- the hosts the package declares it reaches (or that it may reach any host), and, when it holds a signing key itself, a sentence that says so.
+
+The check of this registry installs every Node version itself, and refuses an entry whose facts differ from what it found.
 
 No module's code is here. Each module lives in its author's own repository.
 

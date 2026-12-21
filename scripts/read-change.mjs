@@ -15,6 +15,7 @@
 //   after/list/<entry>  each entry as the change leaves it, at most 64 KiB, a plain file
 //   before/<n>.json     each entry as it was before the change
 //   history/<n>.json    {"deletedBy": <commit>|null, "removed": {<version>: {"checksum", "removedBy"}}},
+//                       a Node version's checksum being its integrity,
 //                       for each entry the change touches
 // and prints one JSON object to stdout:
 //   others       the paths outside list/ the change touches, at most 20, each as JSON text
@@ -182,7 +183,10 @@ function history(path) {
     const { bytes } = blob(object, MOST_BYTES);
     try {
       const entry = JSON.parse(bytes?.toString('utf8') ?? '');
-      return typeof entry?.versions === 'object' && entry.versions !== null ? entry.versions : {};
+      const component = typeof entry?.versions === 'object' && entry.versions !== null ? entry.versions : {};
+      // A Node version is remembered by its integrity, as a component version is by its checksum.
+      const node = typeof entry?.node?.versions === 'object' && entry.node.versions !== null ? entry.node.versions : {};
+      return { ...component, ...Object.fromEntries(Object.entries(node).map(([version, facts]) => [version, facts?.integrity])) };
     } catch {
       return {};
     }

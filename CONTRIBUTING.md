@@ -120,6 +120,53 @@ The check adds 0.2.0, and the summary of "list checked" starts `Only new version
 
 Never publish a different file under a version that is already listed. listen-fire refuses it, because its checksum no longer matches. Publish a new version instead.
 
+## A module that runs on Node
+
+A module published as an npm package, which runs as a Node process, lists its versions in a `node` block. listen-fire installs one with the person's own npm, and does not limit what it does, so the entry states the facts a person reads before they agree. The check finds each fact itself and refuses an entry that differs.
+
+`list/ocr=@acme/scan.json`
+
+```json
+{
+  "name": "@acme/scan",
+  "role": "ocr",
+  "hosts": [
+    "api.acme.example"
+  ],
+  "holdsKey": "It takes a service account's private key as a setting and signs with it itself.",
+  "source": "https://github.com/acme/scan",
+  "node": {
+    "package": "@acme/scan",
+    "start": "lf-external.yaml",
+    "versions": {
+      "0.1.0": {
+        "integrity": "sha512-…",
+        "engines": ">=24.20.0 <25",
+        "packages": 30,
+        "installedBytes": 49148575,
+        "installScripts": [],
+        "source": "https://github.com/acme/scan",
+        "revision": "3f2a91c…40 hex digits…"
+      }
+    }
+  }
+}
+```
+
+- `package` is the npm name, and `start` the install entry inside the package that the host starts: a file name ending `.yaml`, never a path.
+- `integrity` is npm's checksum of the version's file. The check hashes the file itself.
+- The version must carry `npm-shrinkwrap.json`. Every package in it comes from the npm registry with a `sha512` integrity: no git, no file path, no web address. A dependency named by any other form than a version range is refused, and so is a package that carries its own `node_modules`.
+- `engines` is the package's `engines.node`, letter for letter.
+- `packages`, `installedBytes` and `installScripts` are what the check's install finds: the packages npm placed (the module included), the bytes on the disk (within 1 percent), and each package that declares an install script, written `name@version`, sorted. npm runs none of those scripts.
+- `source` and `revision` are the repository and the whole commit that the signing certificate of npm's provenance names. Publish with provenance from GitHub Actions: trusted publishing adds it.
+- `hosts` is the hosts your module reaches, the same list as `lfNode.reaches` in the package's `package.json`. A package that may reach any host declares `"lfNode": { "reachesAnyHost": true }` instead; its entry then has `"hosts": []` and a `reachesAnyHost` sentence. listen-fire's module export writes `lfNode`. A Node package without it, or with both forms, is refused. Nothing limits a Node module to the hosts it declares.
+- `holdsKey` is one sentence, 1 to 300 characters, for a module that holds a signing key itself and signs with it.
+- An entry with only a `node` block has no `address` and no `versions`. An entry may have both blocks; a version is in one of them, never both. The `node` block comes last.
+
+You do not need to work the figures out. Write the entry with your best guess, open the pull request, and the job's log prints `Write the facts of <version> as the check found them:` with the values to copy.
+
+The check runs one job, "node version checked", for each Node version you add, at most 20 in one pull request. It fetches the version from the npm registry, installs it the way `listen-fire add` does, with install scripts off, and compares every fact with what npm placed. Each Node version gets a line a reviewer reads, so a pull request with one is never "Only new versions". A listed Node version keeps every fact, as a listed component keeps its checksum.
+
 ## A module that cannot name the hosts it reaches
 
 Most modules name every host they send requests to, in `lf.reaches` and in `hosts`. Declare `reachesAnyHost` only when the vendor does not document a host your module must reach. For example, Attio answers a file download with a signed link on a host its documentation does not name.
