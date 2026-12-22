@@ -145,6 +145,7 @@ The check runs on GitHub's `pull_request_target` event, so it runs `main`'s copy
    2. Actions cannot create or approve pull requests;
    3. only actions made by GitHub are allowed;
    4. a workflow from a fork waits for a maintainer's approval before it runs.
+   5. a policy (Settings, Actions, Policies) lets `.github/workflows/check.yml` run on `push` and on `pull_request_target`, and on nothing else. GitHub blocks `pull_request_target` on a public repository until a policy allows it, and the check then never starts on a pull request.
 6. The repository has no secrets and no environments.
 7. `programs.json` names a listen-fire release, and the checksum of its installer.
 
