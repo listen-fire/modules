@@ -1,0 +1,12 @@
+{
+  "name": "@lf/gemini",
+  "role": "ocr",
+  "address": "ghcr.io/listen-fire/ocr-gemini",
+  "hosts": [
+    "generativelanguage.googleapis.com"
+  ],
+  "source": "https://github.com/listen-fire/ocr-gemini",
+  "versions": {
+    "0.1.0": "sha256:1dacc01bb2ed10c5e46d252d9c9b3930dac5b56453bd0749a0ba3790c0f07a51"
+  }
+}
