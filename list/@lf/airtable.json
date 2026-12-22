@@ -1,0 +1,11 @@
+{
+  "name": "@lf/airtable",
+  "address": "ghcr.io/listen-fire/airtable",
+  "hosts": [
+    "api.airtable.com"
+  ],
+  "source": "https://github.com/listen-fire/airtable",
+  "versions": {
+    "0.16.0": "sha256:878d7270c50cf75bd11c176b3c39cf44f6dd0d12e73538004af2a17719f093c3"
+  }
+}
