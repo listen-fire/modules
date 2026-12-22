@@ -1,0 +1,9 @@
+{
+  "name": "@lf/pdf",
+  "address": "ghcr.io/listen-fire/pdf",
+  "hosts": [],
+  "source": "https://github.com/listen-fire/pdf",
+  "versions": {
+    "0.13.1": "sha256:203869a902b43b6d2a06c06f7ced17a79874b44e47266046641fb9c1b51624c3"
+  }
+}
