@@ -1,3 +1,4 @@
 {
-  "release": "<release>"
+  "release": "0.18.0",
+  "installer": "sha256:b55019dd5aa4cc909975f4e355f5c675db4160b7ac2c043cc314452beb497203"
 }

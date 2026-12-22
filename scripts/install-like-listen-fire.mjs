@@ -15,9 +15,9 @@
 // refuses, as pinned_tree and every_dependency_pinned in crates/lf/src/node_install.rs at commit 008ed11927 do, an entry that
 // bundles packages or is bundled (inBundle), and a dependency or optional dependency of any entry, one npm may leave out included,
 // that the list does not pin.
-// When programs.json names a listen-fire release that knows the Node kind, `install` is replaced by
-// `listen-fire add <name>@<version> --yes` in a new project against the served list, and its folder
-// lf-modules/<name>/ is read in place of the staging folder (test/node-version.test.mjs, the skipped test
+// listen-fire 0.18.0, which programs.json names, knows the Node kind. The change that is not built yet replaces
+// `install` by `listen-fire add <name>@<version> --yes` in a new project against the served list, and reads its
+// folder lf-modules/<name>/ in place of the staging folder (test/node-version.test.mjs, the skipped test
 // "the released listen-fire installs the Node version, in place of the mirror").
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';

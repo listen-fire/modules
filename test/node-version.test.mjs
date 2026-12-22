@@ -561,10 +561,10 @@ test('without --no-signature-check, npm audit signatures runs with --json, and a
   assert.match(ran.all, /verified by npm: nothing: npm audit signatures did not name this version as verified; not verified by this check: /);
 });
 
-// The seam: today the install is the mirror in scripts/install-like-listen-fire.mjs. When programs.json names a
-// listen-fire release that knows the Node kind, the install step runs `listen-fire add <name>@<version> --yes`
-// against the served list instead, and this test runs that release.
-test('the released listen-fire installs the Node version, in place of the mirror', { skip: 'no listen-fire release knows the Node kind yet: the install step mirrors listen-fire add (scripts/install-like-listen-fire.mjs)' }, () => {});
+// The seam: today the install is the mirror in scripts/install-like-listen-fire.mjs. listen-fire 0.18.0, which
+// programs.json names, knows the Node kind. When the install step runs `listen-fire add <name>@<version> --yes`
+// against the served list instead, this test runs that release.
+test('the released listen-fire installs the Node version, in place of the mirror', { skip: 'not built yet: the install step mirrors listen-fire add (scripts/install-like-listen-fire.mjs); listen-fire 0.18.0 knows the Node kind' }, () => {});
 
 // ---- a tar file built by hand, for the case where two readers of one file disagree ----
 

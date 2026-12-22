@@ -998,7 +998,7 @@ install_with() {
   rm -f "$installs/mark"
   PATH="$installs/bin:$PATH" FAKE_INSTALLER="$installs/install.sh" REAL_PROGRAM="$lf" MARK="$installs/mark" "$installs/copy/scripts/program.sh" "$3" >"$scratch/$1" 2>&1
 }
-if install_with placeholder.log "$(cat "$repo/programs.json")" "$installs/a"; then echo "Expected program.sh to refuse the placeholder release." >&2; exit 1; fi
+if install_with placeholder.log '{"release": "<release>"}' "$installs/a"; then echo "Expected program.sh to refuse a text that names no release." >&2; exit 1; fi
 says placeholder.log "Expected programs.json to name a listen-fire release to install"
 install_with pinned.log "{\"release\": \"$release\", \"installer\": \"$installer_sum\"}" "$installs/b" || { cat "$scratch/pinned.log" >&2; echo "Expected program.sh to install with the pinned installer." >&2; exit 1; }
 last_line_is pinned.log "$installs/b/bin/listen-fire"
