@@ -1,0 +1,12 @@
+{
+  "name": "@lf/openai",
+  "role": "models",
+  "address": "ghcr.io/listen-fire/models-openai",
+  "hosts": [
+    "api.openai.com"
+  ],
+  "source": "https://github.com/listen-fire/models-openai",
+  "versions": {
+    "0.1.0": "sha256:81fd76f2b863e5fbe9e8411d67c5037eb0928fbcf48605ac2d108703f05f9911"
+  }
+}
