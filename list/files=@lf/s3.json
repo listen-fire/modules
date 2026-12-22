@@ -1,0 +1,11 @@
+{
+  "name": "@lf/s3",
+  "role": "files",
+  "address": "ghcr.io/listen-fire/files-s3",
+  "hosts": [],
+  "reachesAnyHost": "An S3 bucket's address holds its bucket and region, which the operator chooses.",
+  "source": "https://github.com/listen-fire/files-s3",
+  "versions": {
+    "0.1.0": "sha256:4fdefb14e4bdf825f5d5eac94189207b70eb0a2135bfdab100d7758a30d9de5f"
+  }
+}
