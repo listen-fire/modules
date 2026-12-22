@@ -1,0 +1,12 @@
+{
+  "name": "@lf/google-drive",
+  "address": "ghcr.io/listen-fire/google-drive",
+  "hosts": [
+    "sheets.googleapis.com",
+    "www.googleapis.com"
+  ],
+  "source": "https://github.com/listen-fire/google-drive",
+  "versions": {
+    "0.14.0": "sha256:571573c294a73bc375cd08df8cd4ff7d9d5f9cc23ee32e4796b72423a6041b77"
+  }
+}
