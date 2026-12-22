@@ -1,0 +1,10 @@
+{
+  "name": "@lf/postgres",
+  "role": "limiter",
+  "address": "ghcr.io/listen-fire/limiter-postgres",
+  "hosts": [],
+  "source": "https://github.com/listen-fire/limiter-postgres",
+  "versions": {
+    "0.1.0": "sha256:237eadb78a966e33a7a49cc2d49e5662429b5fc08d5c97cb73c677a4c9dcd8f7"
+  }
+}
