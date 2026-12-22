@@ -4,6 +4,7 @@
   "hosts": [
     "graph.facebook.com"
   ],
+  "reachesAnyHost": "Meta serves media from links on hosts its documentation does not name, and the download needs the access token.",
   "source": "https://github.com/listen-fire/whatsapp",
   "versions": {
     "0.15.0": "sha256:8660da7b152dcd4bc3a8d68c8737f87f692b812552418683c1e5361118db7961"
