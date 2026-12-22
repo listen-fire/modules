@@ -1,0 +1,11 @@
+{
+  "name": "@lf/evertrace",
+  "address": "ghcr.io/listen-fire/evertrace",
+  "hosts": [
+    "api.evertrace.ai"
+  ],
+  "source": "https://github.com/listen-fire/evertrace",
+  "versions": {
+    "0.15.0": "sha256:32987978b9575e5ca1ec0f7ebcd6ae39194fad9f6294f858c9777876ccc188ef"
+  }
+}
