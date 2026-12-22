@@ -1,0 +1,11 @@
+{
+  "name": "@lf/jev",
+  "address": "ghcr.io/listen-fire/jev",
+  "hosts": [
+    "api.typesafe.ai"
+  ],
+  "source": "https://github.com/listen-fire/jev",
+  "versions": {
+    "0.12.15": "sha256:a4aa78ad04497952da127567ca977d61c16e0da8bf3eca1124889c17ec3ed53c"
+  }
+}
