@@ -3,6 +3,7 @@
 #
 #   scripts/check-pull-request.sh <base checkout> <pull request's head commit>
 #   scripts/check-pull-request.sh --push <checkout> <commit before the push>
+#   scripts/check-pull-request.sh --node-versions <file> [--push] <checkout> <commit>
 #
 # A pull request. <base checkout> is the base branch with its full history;
 # this script, every script it runs and programs.json come from there.
@@ -22,6 +23,19 @@
 #      runs in a new project: the program refuses a version that reaches a host
 #      the entry does not list, or whose checksum is not the listed one. When
 #      the address or the hosts change, every listed version is added.
+#   5. A version in an entry's "node" block is a Node module, which a
+#      listen-fire release before the Node kind cannot install. It is not
+#      given to `listen-fire add`. With GITHUB_OUTPUT set, the step's output
+#      "node" lists each one as {"path", "version"}, and the workflow's job
+#      "node version checked" proves it, one job each
+#      (scripts/check-node-version.sh). Every one gets a line a reviewer reads.
+#      A change may ask for at most MOST_NODE_VERSIONS of them; more fails.
+# --node-versions <file> does steps 1 to 3 and 5 only, with no program: it
+# writes the Node versions, the same JSON list as the output "node", to
+# <file>, and writes no summary and no output. The job "list checked" runs it
+# (scripts/list-checked.sh) to work the list out again itself, from the git
+# objects, rather than trust another job's output. It fails as this script
+# fails when an entry is refused.
 # A push to main. Each entry the push touched is checked the same way, or
 # every entry when the push changes a file outside list/. A version or an
 # entry removed, restored or given another checksum is reported, not failed,
@@ -59,6 +73,12 @@ trap end_block EXIT
 # who releases several modules at once, and keeps one check well inside its
 # 30 minutes; it also bounds what a hostile pull request makes the check read.
 MOST_ENTRIES=10
+# A release adds one Node version, and each one is a job of its own of 1 to 2
+# minutes that downloads 20 to 60 MB. Twenty bound what one push costs the
+# runners, and keep the job list far inside GitHub's limits on a matrix (256
+# jobs) and on a job's output (1 MB): an entry's name is at most 214
+# characters and a version at most 64 (scripts/check-entry.mjs).
+MOST_NODE_VERSIONS=20
 MOST_SHOWN=20
 ONLY_NEW="Only new versions, and listen-fire accepted each one."
 READ_ALL="A maintainer reads every line below."
@@ -66,14 +86,17 @@ READ_ALL="A maintainer reads every line below."
 usage() {
   echo "usage: scripts/check-pull-request.sh [--allow-this-machine] <base checkout> <pull request's head commit>" >&2
   echo "       scripts/check-pull-request.sh [--allow-this-machine] --push <checkout> <commit before the push>" >&2
+  echo "       scripts/check-pull-request.sh --node-versions <file> [--push] <checkout> <commit>" >&2
   exit 2
 }
 mode=pull-request
 this_machine=()
+node_versions=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --push) mode=push; shift ;;
     --allow-this-machine) this_machine=(--allow-this-machine); shift ;;
+    --node-versions) [ $# -ge 2 ] && [ -n "$2" ] || usage; node_versions="$2"; shift 2 ;;
     *) break ;;
   esac
 done
@@ -83,7 +106,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 # summary <first sentence> <line>…: the summary a reviewer sees first. Each
 # line is indented as code, so no text from an entry is read as Markdown.
 summary() {
-  [ -n "${GITHUB_STEP_SUMMARY:-}" ] || return 0
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -z "$node_versions" ] || return 0
   {
     printf '%s\n' "$1"
     shift
@@ -101,8 +124,8 @@ stop() {
 }
 
 [ ${#this_machine[@]} -eq 0 ] || [ "${GITHUB_ACTIONS:-}" != true ] || stop "Expected no --allow-this-machine in GitHub Actions; found it. It is for the proof on a maintainer's machine, so the list never holds an address on the machine that checks it."
-[ -n "${LF_PROGRAM:-}" ] && [ -x "$LF_PROGRAM" ] || stop "Expected LF_PROGRAM to name the listen-fire program to run, as scripts/program.sh prints it; found \"${LF_PROGRAM:-}\"."
-lf="$LF_PROGRAM"
+[ -n "$node_versions" ] || { [ -n "${LF_PROGRAM:-}" ] && [ -x "$LF_PROGRAM" ]; } || stop "Expected LF_PROGRAM to name the listen-fire program to run, as scripts/program.sh prints it; found \"${LF_PROGRAM:-}\"."
+lf="${LF_PROGRAM:-}"
 full_history() { [ "$(git -C "$1" rev-parse --is-shallow-repository)" = false ]; }
 is_commit_name() { [[ "$1" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; }
 
@@ -173,6 +196,7 @@ failed=()
 review=()
 maintainer=()
 accepted=()
+node_jobs=()
 added_any=0
 project=0
 entries=0
@@ -183,21 +207,23 @@ while IFS= read -r line; do
   failed+=("$line")
 done < <(field refused)
 
-node "$root/scripts/serve-list.mjs" "$scratch/change/after" >"$scratch/list.log" 2>&1 &
-server_pid=$!
-list_base=""
-for _ in $(seq 1 150); do
-  list_base="$(sed -n 's/^listening //p' "$scratch/list.log")"
-  [ -n "$list_base" ] && break
-  kill -0 "$server_pid" 2>/dev/null || { cat "$scratch/list.log" >&2; stop "Expected scripts/serve-list.mjs to serve the entries; it ended first."; }
-  sleep 0.2
-done
-[ -n "$list_base" ] || { cat "$scratch/list.log" >&2; stop "Expected scripts/serve-list.mjs to serve the entries within 30 seconds; it did not."; }
-export LF_MODULES_LIST="$list_base"
-export LF_CACHE_DIR="$scratch/cache"
-# An empty folder of bundled modules, so none stands in for the module the registry serves.
-mkdir "$scratch/no-bundled-modules"
-export LF_MODULES_DIR="$scratch/no-bundled-modules"
+if [ -z "$node_versions" ]; then
+  node "$root/scripts/serve-list.mjs" "$scratch/change/after" >"$scratch/list.log" 2>&1 &
+  server_pid=$!
+  list_base=""
+  for _ in $(seq 1 150); do
+    list_base="$(sed -n 's/^listening //p' "$scratch/list.log")"
+    [ -n "$list_base" ] && break
+    kill -0 "$server_pid" 2>/dev/null || { cat "$scratch/list.log" >&2; stop "Expected scripts/serve-list.mjs to serve the entries; it ended first."; }
+    sleep 0.2
+  done
+  [ -n "$list_base" ] || { cat "$scratch/list.log" >&2; stop "Expected scripts/serve-list.mjs to serve the entries within 30 seconds; it did not."; }
+  export LF_MODULES_LIST="$list_base"
+  export LF_CACHE_DIR="$scratch/cache"
+  # An empty folder of bundled modules, so none stands in for the module the registry serves.
+  mkdir "$scratch/no-bundled-modules"
+  export LF_MODULES_DIR="$scratch/no-bundled-modules"
+fi
 # The program runs without the files through which a step writes its summary, outputs, environment and path.
 lf_run() { env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE "$lf" "$@"; }
 
@@ -229,7 +255,7 @@ while IFS=$'\t' read -r path folder was history; do
   while IFS= read -r line; do [ -n "$line" ] && echo "$line" && maintainer+=("$line"); done < <(lines_of "$scratch/entry.json" maintainer)
   [ -z "$(lines_of "$scratch/entry.json" added)" ] || added_any=1
   while IFS= read -r spec; do
-    [ -n "$spec" ] || continue
+    [ -n "$spec" ] && [ -z "$node_versions" ] || continue
     project=$((project + 1))
     mkdir "$scratch/project-$project"
     if ! (cd "$scratch/project-$project" && lf_run init proj) </dev/null >"$scratch/init.log" 2>&1; then
@@ -247,7 +273,42 @@ while IFS=$'\t' read -r path folder was history; do
       failed+=("$path: listen-fire add $spec --yes was refused")
     fi
   done < <(lines_of "$scratch/entry.json" prove)
+  # The Node versions, for the Node job: check-entry.mjs read the path and each version by their forms, so each is plain text.
+  while IFS= read -r version; do
+    [ -n "$version" ] || continue
+    echo "-- the job \"node version checked\" proves $(lines_of "$scratch/entry.json" name) $version"
+    accepted+=("the job \"node version checked\" proves $(lines_of "$scratch/entry.json" name) $version")
+    node_jobs+=("$path"$'\t'"$version")
+  done < <(node -e 'for (const version of JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).node?.prove ?? []) console.log(version)' "$scratch/entry.json")
 done < <(entry_lines)
+
+if [ ${#node_jobs[@]} -gt "$MOST_NODE_VERSIONS" ]; then
+  line="This change asks for ${#node_jobs[@]} Node versions to be proved, each in a job of its own. Expected at most $MOST_NODE_VERSIONS, so the check proves none of them. Release fewer versions in each pull request; a maintainer splits a change that sends every listed version of an entry again."
+  echo "$line"
+  failed+=("$line")
+  node_jobs=()
+fi
+# node_list: the Node versions the workflow proves, as one JSON list of {"path", "version"}.
+node_list() {
+  printf '%s\n' "${node_jobs[@]+"${node_jobs[@]}"}" | node -e '
+    const jobs = require("node:fs").readFileSync(0, "utf8").split("\n").filter((line) => line !== "").map((line) => { const [path, version] = line.split("\t"); return { path, version }; });
+    process.stdout.write(JSON.stringify(jobs));
+  '
+}
+if [ -n "$node_versions" ]; then
+  node_list >"$node_versions"
+  if [ ${#failed[@]} -gt 0 ]; then
+    with_failed="$(printf 'failed: %s\n' "${failed[@]}")"
+    printf '%s\n== FAILED: %s of the checks above did not pass\n' "$with_failed" "${#failed[@]}"
+    exit 1
+  fi
+  echo "== the change asks for $(node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).length))' "$node_versions") Node versions to be proved"
+  exit 0
+fi
+# The step's output "node": the Node versions the workflow proves, each in a job of its own.
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  printf 'node=%s\n' "$(node_list)" >>"$GITHUB_OUTPUT"
+fi
 
 echo ""
 with_prefix() { local prefix="$1"; shift; for line in "$@"; do printf '%s%s\n' "$prefix" "$line"; done; }

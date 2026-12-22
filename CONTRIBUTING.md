@@ -45,6 +45,34 @@ Open a pull request that adds `list/@acme/weather.json`:
 
 Write the file as above: two spaces of indent, the fields in this order, and the newest version first. If yours differs, the check prints the file as it should be.
 
+## A module that fills a role
+
+Some modules fill a role on the host: a rate limiter, a file store, a model provider. People add one with the role in front of its name, `listen-fire add limiter=@acme/postgres`. Its file has the role in front of the scope, and a `role` field:
+
+`list/limiter=@acme/postgres.json`
+
+```json
+{
+  "name": "@acme/postgres",
+  "role": "limiter",
+  "address": "ghcr.io/acme/postgres",
+  "hosts": [],
+  "source": "https://github.com/acme/postgres",
+  "versions": {
+    "0.1.0": "sha256:5a4cbd87…"
+  }
+}
+```
+
+- `role` is one of `models`, `judge`, `store`, `files`, `limiter`, `browser`, `wake`, `ocr`, `secrets` and `movements`. A module that fills no role leaves it out.
+- `name` stays the plain name, `@acme/postgres`. The check refuses a `name` with the role in it.
+- The path and the fields say the same thing. The check refuses a file with a `role` at `list/@acme/postgres.json`, and a file with no `role` at `list/limiter=@acme/postgres.json`.
+- A name under `@builtin/` is refused. That scope is kept for the parts built into listen-fire.
+- The check runs `listen-fire add limiter=@acme/postgres@<version> --yes`, so the program also checks that the module's own manifest says the same name and role.
+- A module's role never changes in the list, as its name never does. A module with another role is a new file, reviewed as a new module.
+
+Everything else on this page is the same for a module with a role.
+
 ## 3. The check
 
 A check runs on every pull request. It reads only `list/`, so a pull request that changes any other file fails it: keep yours to the module's file, and bring your branch up to date with `main` if it is behind. For each file the pull request touches, the check:
@@ -91,6 +119,82 @@ Publish the new version, then open a pull request that adds the line publish pri
 The check adds 0.2.0, and the summary of "list checked" starts `Only new versions, and listen-fire accepted each one.` Once the pull request is merged, `listen-fire update` takes the new version in every project that added the module by name. Until then, those projects do not see it.
 
 Never publish a different file under a version that is already listed. listen-fire refuses it, because its checksum no longer matches. Publish a new version instead.
+
+## A module that runs on Node
+
+A module published as an npm package, which runs as a Node process, lists its versions in a `node` block. listen-fire installs one with the person's own npm, and does not limit what it does, so the entry states the facts a person reads before they agree. The check finds each fact itself and refuses an entry that differs.
+
+`list/ocr=@acme/scan.json`
+
+```json
+{
+  "name": "@acme/scan",
+  "role": "ocr",
+  "hosts": [
+    "api.acme.example"
+  ],
+  "holdsKey": "It takes a service account's private key as a setting and signs with it itself.",
+  "source": "https://github.com/acme/scan",
+  "node": {
+    "package": "@acme/scan",
+    "start": "lf-external.yaml",
+    "versions": {
+      "0.1.0": {
+        "integrity": "sha512-…",
+        "engines": ">=24.20.0 <25",
+        "packages": 30,
+        "installedBytes": 49148575,
+        "installScripts": [],
+        "source": "https://github.com/acme/scan",
+        "revision": "3f2a91c…40 hex digits…"
+      }
+    }
+  }
+}
+```
+
+- `package` is the npm name, and `start` the install entry inside the package that the host starts: a file name ending `.yaml`, never a path.
+- `integrity` is npm's checksum of the version's file. The check hashes the file itself.
+- The version must carry `npm-shrinkwrap.json`. Every package in it comes from the npm registry with a `sha512` integrity: no git, no file path, no web address. A dependency named by any other form than a version range is refused, and so is a package that carries its own `node_modules` and an entry that carries `hasShrinkwrap` (npm would read that package's own list of packages, which the list does not pin).
+- `engines` is the package's `engines.node`, letter for letter.
+- `packages` is the number of entries under `packages` of the module's own `npm-shrinkwrap.json`: the root, which is the module itself, and every other entry not marked `dev: true`; an optional package counts, whether or not npm places it on a person's machine. A shrinkwrap with no root entry (`""`), a root entry that carries `dev`, `optional`, `devOptional` or `peer` at all, and a root entry whose `name` or `version` is not the module's own are each refused, and so is a placed package whose entry is marked `dev: true`. `installScripts` is the set of those counted entries whose shrinkwrap entry declares install scripts (`hasInstallScript`), each written `name@version` (one that sits at two places is written once, the root by the module's own name and version), sorted. `installedBytes` is the bytes the check's install puts on the disk (within 1 percent) on the check's machine (Linux, x64); another system's optional packages can make an install larger or smaller. npm runs none of those scripts. The check also holds what npm placed to that list: a subset of it, and every counted package declares install scripts if and only if its shrinkwrap entry flags it, and a difference either way is refused by name. That is read from the disk of a second install, in its own folder, with the same command line, from the same lock with the fields `os`, `cpu`, `libc` and `engines` removed from every entry: npm then places every pinned package, one it leaves out on the check's machine included, each pinned file held to its integrity. A counted entry the second install did not place is refused by name. `listen-fire add` holds an installed entry to the same two counts.
+- `source` and `revision` are the repository and the whole commit that the signing certificate of npm's provenance names. Publish with provenance from GitHub Actions: trusted publishing adds it.
+- `hosts` is the hosts your module reaches, the same list as `lfNode.reaches` in the package's `package.json`. A package that may reach any host declares `"lfNode": { "reachesAnyHost": true }` instead; its entry then has `"hosts": []` and a `reachesAnyHost` sentence. listen-fire's module export writes `lfNode`. A Node package without it, or with both forms, is refused. Nothing limits a Node module to the hosts it declares.
+- `holdsKey` is one sentence, 1 to 300 characters, for a module that holds a signing key itself and signs with it.
+- An entry with only a `node` block has no `address` and no `versions`. An entry may have both blocks; a version is in one of them, never both. The `node` block comes last.
+
+You do not need to work the figures out. Write the entry with your best guess, open the pull request, and the job's log prints `Write the facts of <version> as the check found them:` with the values to copy.
+
+The check runs one job, "node version checked", for each Node version you add, at most 20 in one pull request. It fetches the version from the npm registry, installs it the way `listen-fire add` does, with install scripts off, and compares every fact with what it measured or read. Each Node version gets a line a reviewer reads, so a pull request with one is never "Only new versions". A listed Node version keeps every fact, as a listed component keeps its checksum.
+
+The install script list is worked out on Linux x64. If `listen-fire add` on another machine finds a package that declares an install script and is not in that list, it refuses your module there. A package whose build file (`binding.gyp`) appears only on some machines therefore makes your module fail to install on them.
+
+## A module that cannot name the hosts it reaches
+
+Most modules name every host they send requests to, in `lf.reaches` and in `hosts`. Declare `reachesAnyHost` only when the vendor does not document a host your module must reach. For example, Attio answers a file download with a signed link on a host its documentation does not name.
+
+Add the same field to your `package.json` under `lf`, and to your entry, in the same words:
+
+```json
+{
+  "name": "@acme/files",
+  "address": "ghcr.io/acme/files",
+  "hosts": [
+    "api.acme.example"
+  ],
+  "reachesAnyHost": "Acme answers a file download with a signed link on a host its documentation does not name.",
+  "source": "https://github.com/acme/files",
+  "versions": {
+    "0.1.0": "sha256:5a4cbd87…"
+  }
+}
+```
+
+- `reachesAnyHost` is one sentence of 1 to 300 characters that says why the module cannot name its hosts. It is not `true` and not `false`: any text is a sentence, including the text `false`.
+- Keep every host you can name in `hosts`. The field adds to that list. It does not replace it.
+- The field sits after `hosts` and before `source`.
+- The check refuses a value that is not text, an empty value, a value of only spaces, and a value over 300 characters. It also refuses a misspelling such as `reachesAnyhost`, and says the right spelling.
+- A reviewer reads your sentence, and a change to it, as a change to the module's reach. Every listed version is added again when the field appears, changes or goes.
 
 ## Changing the hosts or the address
 

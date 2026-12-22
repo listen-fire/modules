@@ -15,6 +15,7 @@
 //   after/list/<entry>  each entry as the change leaves it, at most 64 KiB, a plain file
 //   before/<n>.json     each entry as it was before the change
 //   history/<n>.json    {"deletedBy": <commit>|null, "removed": {<version>: {"checksum", "removedBy"}}},
+//                       a Node version's checksum being its integrity,
 //                       for each entry the change touches
 // and prints one JSON object to stdout:
 //   others       the paths outside list/ the change touches, at most 20, each as JSON text
@@ -27,6 +28,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { ROLES } from './roles.mjs';
 
 // The program reads at most this much of an entry.
 const MOST_BYTES = 64 * 1024;
@@ -34,7 +36,8 @@ const MOST_BYTES = 64 * 1024;
 const MOST_LISTING = 64 * 1024 * 1024;
 const MOST_SHOWN = 20;
 const PART = '[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?';
-const ENTRY_PATH = new RegExp(`^list/@${PART}/${PART}\\.json$`);
+// An entry sits at list/@<scope>/<name>.json, or at list/<role>=@<scope>/<name>.json when its module fills a role.
+const ENTRY_PATH = new RegExp(`^list/(?:(?:${ROLES.join('|')})=)?@${PART}/${PART}\\.json$`);
 const KEEP = 'list/.gitkeep';
 const PLAIN_FILE = '100644';
 
@@ -159,7 +162,7 @@ for (const path of paths) {
     const empty = keep !== undefined && keep.mode === PLAIN_FILE && keep.type === 'blob' && gitText(repo, ['cat-file', '-s', keep.object]) === '0';
     if (!empty) refused.push(`${shown(path)}: expected list/.gitkeep to stay an empty file. It only keeps the folder.`);
   } else if (!ENTRY_PATH.test(path)) {
-    refused.push(`${shown(path)}: expected only entries under list/, each at list/@<scope>/<name>.json, in lower case. This path is not one.`);
+    refused.push(`${shown(path)}: expected only entries under list/, each at list/@<scope>/<name>.json, or at list/<role>=@<scope>/<name>.json when the module fills one of the roles ${ROLES.join(', ')}, in lower case. This path is not one.`);
   } else {
     entryPaths.push(path);
   }
@@ -180,7 +183,10 @@ function history(path) {
     const { bytes } = blob(object, MOST_BYTES);
     try {
       const entry = JSON.parse(bytes?.toString('utf8') ?? '');
-      return typeof entry?.versions === 'object' && entry.versions !== null ? entry.versions : {};
+      const component = typeof entry?.versions === 'object' && entry.versions !== null ? entry.versions : {};
+      // A Node version is remembered by its integrity, as a component version is by its checksum.
+      const node = typeof entry?.node?.versions === 'object' && entry.node.versions !== null ? entry.node.versions : {};
+      return { ...component, ...Object.fromEntries(Object.entries(node).map(([version, facts]) => [version, facts?.integrity])) };
     } catch {
       return {};
     }

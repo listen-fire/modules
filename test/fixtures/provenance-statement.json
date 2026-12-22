@@ -1,0 +1,19 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [{ "name": "{{purl}}", "digest": { "sha512": "{{sha512}}" } }],
+  "predicateType": "https://slsa.dev/provenance/v1",
+  "predicate": {
+    "buildDefinition": {
+      "buildType": "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1",
+      "externalParameters": {
+        "workflow": { "ref": "refs/tags/v{{version}}", "repository": "{{repository}}", "path": ".github/workflows/publish-npm.yml" }
+      },
+      "internalParameters": { "github": { "event_name": "push", "repository_id": "1", "repository_owner_id": "1" } },
+      "resolvedDependencies": [{ "uri": "git+{{repository}}@refs/tags/v{{version}}", "digest": { "gitCommit": "{{commit}}" } }]
+    },
+    "runDetails": {
+      "builder": { "id": "https://github.com/actions/runner/github-hosted" },
+      "metadata": { "invocationId": "{{repository}}/actions/runs/1/attempts/1" }
+    }
+  }
+}
