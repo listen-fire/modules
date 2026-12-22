@@ -52,10 +52,26 @@ A version in an entry's `node` block is an npm package that runs as a program of
 - "source <repository> at <commit>" says who signed the file. A publisher who controls a repository and a workflow gets a real certificate naming that repository and commit for any bytes they publish. That the source at that commit produces the published file is your reading, not the check's.
 - Left as they are: the check and `npm audit signatures` fetch the provenance bundle in two separate requests and never compare them. A push by a maintainer that touches a file outside `list/`, or changes the hosts of an entry with more than 20 Node versions, fails the cap of 20; split it.
 - The limits of 214 characters on a name and 64 on a version apply to an entry with a `node` block only; a component entry is judged as before.
-- What the job compares: the file is the one the entry's integrity names; it carries its shrinkwrap; the install `listen-fire add` does places exactly that tree and nothing else in any `node_modules` folder; the package.json and shrinkwrap npm placed are byte for byte the ones the check read; each fact equals what npm placed; the provenance statement is about this file, and its signing certificate names the entry's repository and commit; `npm audit signatures --json` names the version as verified.
+- What the job compares: the file is the one the entry's integrity names; it carries its shrinkwrap; the install `listen-fire add` does places that tree (an optional package npm leaves out for this machine may be absent) and nothing else in any `node_modules` folder; the package.json and shrinkwrap npm placed are byte for byte the ones the check read; each fact equals what the check measured or read (the package count is the number of entries under `packages` of the module's own `npm-shrinkwrap.json`: the root, which is the module itself, and every other entry not marked `dev: true`; an optional package counts, whether or not npm places it on a person's machine. A shrinkwrap with no root entry (`""`), a root entry that carries `dev`, `optional`, `devOptional` or `peer` at all, and a root entry whose `name` or `version` is not the module's own are each refused, and so is a placed package whose entry is marked `dev: true`. The install script list is the set of those counted entries whose shrinkwrap entry declares install scripts (`hasInstallScript`), each written `name@version` (one that sits at two places is written once, the root by the module's own name and version), sorted. What npm placed is a subset of that list, and every counted package declares install scripts if and only if its shrinkwrap entry flags it, read from the disk of a second install from the same lock with `os`, `cpu`, `libc` and `engines` removed from every entry, which places every pinned package, one npm leaves out on the check's machine included; a counted entry it did not place is refused by name); the provenance statement is about this file, and its signing certificate names the entry's repository and commit; `npm audit signatures --json` names the version as verified.
 - What it cannot prove: that the source does what it says, that the module reaches only the hosts it declares, and what the key sentence claims. Read the source for those.
 - Today the job's install step mirrors `listen-fire add` (`scripts/install-like-listen-fire.mjs`), because no listen-fire release knows the Node kind. When `programs.json` names one, the install step runs that release instead.
 - `node --test test/node-entry.test.mjs test/node-version.test.mjs test/node-provenance.test.mjs test/list-checked.test.mjs test/workflow.test.mjs` runs the cases on this machine, against a registry on 127.0.0.1, with no network. The provenance answer there is a fixture with a stand in certificate, not signed, so `npm audit signatures` cannot pass in the tests.
+
+## What the install script line does not hold
+
+Each Node version lists the packages that declare an install script. The check works that line out on one machine: its own runner, Linux on x64. It reads the line from the packages npm placed there.
+
+On another machine the same line can be false, because the same package file can unpack differently. Three ways are known:
+
+- A package's file holds an entry named `package\binding.gyp`. On Linux npm skips it. On Windows it lands as `binding.gyp` at the package's root, and `binding.gyp` is the build file npm runs node-gyp for.
+- A package's file holds a file whose name only a disk that ignores letter case or accents reads as `binding.gyp`, such as one with a dotless i in "binding". Linux sees a different file. Such a disk sees the build file.
+- A package's file writes a file into the folder of another package the list pins. Whether that file is still there afterwards depends on the order in which npm unpacks the two.
+
+`listen-fire add` runs npm with install scripts off, always, so none of these runs a script during an install. After the install, `listen-fire` reads the person's own disk, and refuses the install when a package there declares an install script that the list does not name.
+
+For a review, read the line as a fact about Linux on x64, not as a promise about every machine. For a module whose author you do not know, open any package in its list that ships a `binding.gyp` or a file with an odd name.
+
+listen-fire has no Windows build today.
 
 ## Removing a harmful version or module
 

@@ -312,14 +312,14 @@ if (hasNode) {
         if (missing.length > 0) continue;
         if (!isIntegrity(facts.integrity)) fail(`Expected the integrity of ${which} to be "sha512-" and the base64 of a 64 byte checksum, as npm writes it; found ${shown(facts.integrity)}.`);
         if (!isEngines(facts.engines)) fail(`Expected the engines of ${which} to be a Node version range such as ">=24.20.0 <25", each comparator with its operator, as the package's engines.node states it; found ${shown(facts.engines)}.`);
-        if (!Number.isSafeInteger(facts.packages) || facts.packages < 1) fail(`Expected "packages" of ${which} to be a whole number of at least 1: the packages npm placed, the module included; found ${shown(facts.packages)}.`);
-        if (!Number.isSafeInteger(facts.installedBytes) || facts.installedBytes < 0) fail(`Expected "installedBytes" of ${which} to be a whole number: the bytes the check's install put on the disk; found ${shown(facts.installedBytes)}.`);
+        if (!Number.isSafeInteger(facts.packages) || facts.packages < 1) fail(`Expected "packages" of ${which} to be a whole number of at least 1: the number of entries under \`packages\` of the module's own npm-shrinkwrap.json: the root, which is the module itself, and every other entry not marked \`dev: true\`; an optional package counts, whether or not npm places it on a person's machine; found ${shown(facts.packages)}.`);
+        if (!Number.isSafeInteger(facts.installedBytes) || facts.installedBytes < 0) fail(`Expected "installedBytes" of ${which} to be a whole number: the bytes the check's install put on the disk on the check's machine (Linux, x64); another system's optional packages can make an install larger or smaller; found ${shown(facts.installedBytes)}.`);
         const scripts = facts.installScripts;
         const scriptsOk = Array.isArray(scripts) && scripts.every((item, index) => {
           const at = typeof item === 'string' ? item.lastIndexOf('@') : -1;
           return at > 0 && isPackageName(item.slice(0, at)) && VERSION.test(item.slice(at + 1)) && (index === 0 || scripts[index - 1] < item);
         });
-        if (!scriptsOk) fail(`Expected "installScripts" of ${which} to be a list of npm packages, each written name@version, sorted, each once: the packages in its tree that declare an install script, which npm does not run; found ${shown(scripts)}.`);
+        if (!scriptsOk) fail(`Expected "installScripts" of ${which} to be a list of npm packages, each written name@version, sorted, each once: the set of those counted entries whose shrinkwrap entry declares install scripts (hasInstallScript), each written name@version (one that sits at two places is written once), sorted, which npm does not run; found ${shown(scripts)}.`);
         if (!isLink(facts.source)) fail(`Expected the source of ${which} to be an https:// link to the repository its provenance names, in printable ASCII with no spaces; found ${shown(facts.source)}.`);
         if (typeof facts.revision !== 'string' || !COMMIT.test(facts.revision)) fail(`Expected the revision of ${which} to be the whole commit its provenance names: 40 or 64 lower case hex digits; found ${shown(facts.revision)}.`);
       }
@@ -414,7 +414,7 @@ function anyHostChange(who, was, now) {
 // The reviewer's lines for a Node version: what it is, and the job that proves its facts.
 function nodeLine(version) {
   const facts = node.versions[version];
-  return `${writtenName} ${version} is a Node module, the npm package ${node.package}@${version}: npm installs it and its packages, and listen-fire does not limit what it does. The entry says: ${facts.packages} packages, ${facts.installedBytes} bytes installed, node ${shown(facts.engines)}, install scripts not run: ${facts.installScripts.join(', ') || '(none)'}, built from ${shown(facts.source)} at ${facts.revision}. The job "node version checked" proves each of these for ${version}, and a reviewer reads its summary.`;
+  return `${writtenName} ${version} is a Node module, the npm package ${node.package}@${version}: npm installs it and its packages, and listen-fire does not limit what it does. The entry says: ${facts.packages} packages, ${facts.installedBytes} bytes installed on the check's machine (Linux, x64), node ${shown(facts.engines)}, install scripts not run: ${facts.installScripts.join(', ') || '(none)'}, built from ${shown(facts.source)} at ${facts.revision}. The job "node version checked" proves each of these for ${version}, and a reviewer reads its summary.`;
 }
 const keyLine = (who, sentence) => `${who} holds a key itself. It says: ${shown(sentence)}. A reviewer reads where the source uses it.`;
 const sameFacts = (a, b) => NODE_FACTS.every((field) => JSON.stringify(a?.[field]) === JSON.stringify(b?.[field]));

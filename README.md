@@ -51,8 +51,8 @@ The `list` folder holds one small file for each module, named after it: `list/@a
 **A Node module** (`node`). npm installs it and its packages on your machine, as your user, and it runs as a program of its own. listen-fire does not limit what it does: it can reach any address, read and write any file your user can, and start other programs. The file says, for each version:
 
 - the npm package and the version, with the checksum of its file;
-- how many packages npm installs, and how many bytes they take on the disk;
-- the packages that declare an install script, which npm does not run;
+- how many packages: the module and every package its list pins that an install could place, an optional package for another system included; and how many bytes the check's install puts on the disk on the check's machine (Linux, x64); another system's optional packages can make an install larger or smaller;
+- the packages that declare an install script, which npm does not run (the list is worked out on Linux x64; after the install `listen-fire` reads your own disk and refuses when a package there declares an install script the list does not name);
 - the repository and the commit it was built from, as the signing certificate of npm's provenance gives them;
 - the Node versions it runs on;
 - the hosts the package declares it reaches (or that it may reach any host), and, when it holds a signing key itself, a sentence that says so.

@@ -14,9 +14,19 @@
 //      `npm ci` with install scripts off; what npm placed, in its record and on the disk, is the shrinkwrap, and
 //      nothing else sits in any node_modules folder. The package.json and npm-shrinkwrap.json npm placed are, byte
 //      for byte, the ones read in 3; so two readers of the file cannot see two packages.
-//   6. Every fact is read from what npm placed, never from the check's own reading of the file: the name and
-//      version, engines, the install entry, the dependency forms, no node_modules of its own, the hosts the package
-//      declares (lfNode), packages, installedBytes (within 1 percent) and installScripts.
+//   6. Every fact but two is read from what npm placed: the name and version, engines, the install entry, the dependency
+//      forms, no node_modules of its own, the hosts the package declares (lfNode) and installedBytes (within 1 percent, on the
+//      check's machine (Linux, x64); another system's optional packages can make an install larger or smaller). The two are
+//      `packages` and `installScripts`, counted from the shrinkwrap read out of the file in 3 (the bytes npm placed, step 5) by the
+//      one rule (listedCounts in scripts/install-like-listen-fire.mjs): the number of entries under `packages` of the module's own
+//      shrinkwrap: the root, which is the module itself, and every other entry not marked `dev: true`; an optional package counts,
+//      whether or not npm places it on a person's machine; and the set of those counted entries flagged hasInstallScript, each written
+//      name@version once, the root by the module's own name and version, sorted. A root that carries dev, optional, devOptional or peer,
+//      or names another name or version than the module's package.json, is refused, and so is a placed entry marked dev: true. What npm placed is a subset of that list (step 5). A second install of the same list, in its own folder, with the
+//      same command line, from the same lock with the fields os, cpu, libc and engines removed from every entry, places every pinned
+//      package, those npm leaves out on this machine included; it must have placed every counted entry, with its version and
+//      integrity. Every counted package, the module included, declares install scripts if and only if its shrinkwrap entry flags it,
+//      read from the disk of that second install: npm unpacked it, and nothing ran.
 //   7. The registry's provenance for the version: its statement is about exactly this file (the SHA-512 computed
 //      here), and its signing certificate, which the publisher's job cannot write, names the entry's source and
 //      revision (scripts/node-provenance.mjs). `npm audit signatures --json` must name this version as verified
@@ -37,7 +47,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { Refusal, install, npmEnvironment, npmIn, originOf, pinnedTree } from './install-like-listen-fire.mjs';
+import { Refusal, caseTwinsIn, install, installEverywhere, listedCounts, npmEnvironment, npmIn, originOf, pinnedTree, placedManifest } from './install-like-listen-fire.mjs';
 import { SLSA, auditCovers, provenanceFacts } from './node-provenance.mjs';
 
 const NPM_REGISTRY = 'https://registry.npmjs.org/';
@@ -115,17 +125,17 @@ function twice(text) {
   }
   return undefined;
 }
-function strictJson(bytes, what) {
+function strictJson(bytes, what, of = spec) {
   const text = bytes.toString('utf8');
   let value;
   try {
     value = JSON.parse(text);
   } catch (error) {
-    throw new Refusal(`the file of ${spec} holds a ${what} JSON cannot read (${shown(error.message)})`);
+    throw new Refusal(`the file of ${of} holds a ${what} JSON cannot read (${shown(error.message)})`);
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Refusal(`the file of ${spec} holds a ${what} that is not a JSON object`);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Refusal(`the file of ${of} holds a ${what} that is not a JSON object`);
   const key = twice(text);
-  if (key !== undefined) throw new Refusal(`the file of ${spec}: its ${what} names the field ${shown(key)} twice, so two readers may read two values`);
+  if (key !== undefined) throw new Refusal(`the file of ${of}: its ${what} names the field ${shown(key)} twice, so two readers may read two values`);
   return value;
 }
 
@@ -134,12 +144,12 @@ function strictJson(bytes, what) {
  * Returns the files by their path inside the package. A link, a device, a path that leaves the package, a name twice, an entry of its own
  * node_modules, or a size in a form this reader does not take, is refused.
  */
-function readPackage(bytes) {
+function readPackage(bytes, of = spec) {
   let tar;
   try {
     tar = zlib.gunzipSync(bytes, { maxOutputLength: MOST_UNPACKED });
   } catch (error) {
-    throw new Refusal(`the file of ${spec} is not a gzipped tar this check can read (${shown(error.message)})`);
+    throw new Refusal(`the file of ${of} is not a gzipped tar this check can read (${shown(error.message)})`);
   }
   const text = (from, to) => tar.subarray(from, to).toString('utf8').split('\0')[0];
   const files = new Map();
@@ -149,10 +159,10 @@ function readPackage(bytes) {
     const header = tar.subarray(at, at + 512);
     if (header.every((byte) => byte === 0)) break;
     const sizeText = text(at + 124, at + 136).trim();
-    if (!/^[0-7]+$/.test(sizeText)) throw new Refusal(`the file of ${spec} has a tar entry whose size is not an octal number`);
+    if (!/^[0-7]+$/.test(sizeText)) throw new Refusal(`the file of ${of} has a tar entry whose size is not an octal number`);
     const size = parseInt(sizeText, 8);
     const body = tar.subarray(at + 512, at + 512 + size);
-    if (body.length !== size) throw new Refusal(`the file of ${spec} has a tar entry that runs past the end of the file`);
+    if (body.length !== size) throw new Refusal(`the file of ${of} has a tar entry that runs past the end of the file`);
     const type = String.fromCharCode(header[156]);
     const ustar = text(at + 257, at + 262) === 'ustar';
     const prefix = ustar ? text(at + 345, at + 500) : '';
@@ -168,15 +178,15 @@ function readPackage(bytes) {
       continue;
     }
     if (type === 'g') continue;
-    if (!['0', '\0', '5'].includes(type)) throw new Refusal(`the file of ${spec} holds ${shown(name)} as a link or a device (tar type ${shown(type)}); a package holds plain files and folders`);
+    if (!['0', '\0', '5'].includes(type)) throw new Refusal(`the file of ${of} holds ${shown(name)} as a link or a device (tar type ${shown(type)}); a package holds plain files and folders`);
     const parts = name.replace(/\/$/, '').split('/');
-    if (name.startsWith('/') || name.includes('\\') || parts.some((part) => part === '' || part === '.' || part === '..')) throw new Refusal(`the file of ${spec} holds the path ${shown(name)}, which leaves the package or is not plain`);
+    if (name.startsWith('/') || name.includes('\\') || parts.some((part) => part === '' || part === '.' || part === '..')) throw new Refusal(`the file of ${of} holds the path ${shown(name)}, which leaves the package or is not plain`);
     top ??= parts[0];
-    if (parts[0] !== top) throw new Refusal(`the file of ${spec} holds ${shown(name)} outside its top folder ${shown(top)}`);
+    if (parts[0] !== top) throw new Refusal(`the file of ${of} holds ${shown(name)} outside its top folder ${shown(top)}`);
     const inside = parts.slice(1).join('/');
-    if (parts[1] === 'node_modules') throw new Refusal(`the file of ${spec} carries its own node_modules (${shown(name)}); listen-fire installs only the packages its ${SHRINKWRAP} pins`);
+    if (parts[1] === 'node_modules') throw new Refusal(`the file of ${of} carries its own node_modules (${shown(name)}); listen-fire installs only the packages its ${SHRINKWRAP} pins`);
     if (type === '5' || inside === '') continue;
-    if (files.has(inside)) throw new Refusal(`the file of ${spec} holds ${shown(inside)} twice; npm keeps one and a reader may keep the other`);
+    if (files.has(inside)) throw new Refusal(`the file of ${of} holds ${shown(inside)} twice; npm keeps one and a reader may keep the other`);
     files.set(inside, body);
   }
   return files;
@@ -198,6 +208,18 @@ function dependencyForms(manifest, shrinkwrap) {
     const value = manifest[field];
     if (value !== undefined && value !== false && !(Array.isArray(value) && value.length === 0)) throw new Refusal(`${spec}'s package.json names ${field}, so it would carry packages its ${SHRINKWRAP} cannot pin`);
   }
+}
+
+/**
+ * What a package's own files declare as install scripts, as npm and listen-fire's declares_install_script count them: a preinstall,
+ * install or postinstall script in its package.json, or a binding.gyp at its root (npm builds one with node-gyp when no install script
+ * is named, and listen-fire counts a binding.gyp whatever the scripts say). Each is named, for the refusal.
+ */
+function ownInstallScripts(manifest, hasBindingGyp) {
+  const scripts = manifest?.scripts;
+  const named = ['preinstall', 'install', 'postinstall'].filter((name) => typeof scripts?.[name] === 'string').map((name) => `its package.json names ${name}`);
+  if (hasBindingGyp) named.push('it holds a binding.gyp, which npm builds with node-gyp');
+  return named;
 }
 
 /** The SLSA provenance the registry holds for the version, { statement, bundle }; undefined when it holds none. */
@@ -287,10 +309,23 @@ try {
     if (at !== '' && fields?.name !== undefined && fields.name !== at.split('node_modules/').at(-1)) throw new Refusal(`${spec}'s ${SHRINKWRAP} entry ${at} names the package ${shown(fields.name)}, another package than its place; an alias is refused before npm runs`);
   }
   const tree = pinnedTree({ shrinkwrap, manifest: read, registry: dist.tarball });
+  // The one rule (listedCounts): the root, which is the module itself, and every other entry not marked dev: true; the install script list
+  // the set of those counted entries flagged hasInstallScript. A root that is missing, marked, or not the module is refused here, before npm runs.
+  const counted = listedCounts(shrinkwrap, read);
 
   // 5. The install listen-fire add does, and the two files npm placed held byte for byte to the ones read above.
   const done = await install({ folder, file, manifest: read, integrity: found.integrity, tree, env, read: { 'package.json': files.get('package.json'), [SHRINKWRAP]: files.get(SHRINKWRAP) } });
   for (const problem of done.problems) differs.push(`what npm placed differs from ${spec}'s ${SHRINKWRAP}: ${problem}`);
+  fs.mkdirSync(path.join(scratch, 'everywhere'));
+  const everywhere = fs.realpathSync(path.join(scratch, 'everywhere'));
+  const second = await installEverywhere({ folder: everywhere, file, bytes, manifest: read, integrity: found.integrity, tree, env, read: { 'package.json': files.get('package.json'), [SHRINKWRAP]: files.get(SHRINKWRAP) }, first: done });
+  for (const problem of second.problems) differs.push(`what npm placed differs from ${spec}'s ${SHRINKWRAP}: ${problem}`);
+  // On a disk that ignores letter case one of two such paths is all a person gets, and the check's disk would show both.
+  for (const [place, record] of Object.entries(second.placed)) {
+    if (place === '' || record.link === true || !fs.existsSync(path.join(everywhere, place))) continue;
+    const label = `${record.name ?? place.split('node_modules/').at(-1)}@${record.version}`;
+    for (const [one, other] of caseTwinsIn(path.join(everywhere, place))) differs.push(`${label} at ${place} holds ${shown(one)} and ${shown(other)}, two paths a disk that ignores letter case and Unicode form keeps as one file (as on macOS and Windows), so the check's disk does not show what a person gets`);
+  }
 
   // 6. Every fact from what npm placed.
   const packageFolder = path.join(folder, 'node_modules', pkg);
@@ -308,22 +343,34 @@ try {
   const placed = Object.entries(done.placed).map(([at, record]) => ({ at, name: record.name ?? at.split('node_modules/').at(-1), version: record.version, record }));
   found.engines = manifest.engines?.node;
   if (found.engines !== facts.engines) differs.push(`engines is ${shown(facts.engines)}, and the package's engines.node is ${shown(found.engines)}`);
-  found.packages = done.packages;
-  if (found.packages !== facts.packages) differs.push(`packages is ${facts.packages}, and npm placed ${found.packages} (the module included)`);
+  // What npm placed is held to the counted list above (`done.problems`): a subset of it, with each pinned package.
+  found.packages = counted.packages;
+  if (found.packages !== facts.packages) differs.push(`packages is ${facts.packages}, and the ${SHRINKWRAP} of ${spec} lists ${found.packages} entries under packages: the root, which is the module itself, and every other entry not marked dev: true; an optional package counts, whether or not npm places it on a person's machine`);
   found.installedBytes = done.bytes;
-  if (Math.abs(facts.installedBytes - done.bytes) > done.bytes * SIZE_MARGIN) differs.push(`installedBytes is ${facts.installedBytes}, and the check's install put ${done.bytes} bytes on the disk: more than 1 percent apart`);
-  // An install script npm records, or one the package's own package.json declares (node-gyp's binding.gyp included).
-  const scripted = ({ at, record }) => {
-    if (record.hasInstallScript === true) return true;
-    const own = path.join(folder, at);
-    let scripts = {};
-    try {
-      scripts = JSON.parse(fs.readFileSync(path.join(own, 'package.json'), 'utf8')).scripts ?? {};
-    } catch {}
-    return ['preinstall', 'install', 'postinstall'].some((name) => typeof scripts[name] === 'string') || fs.existsSync(path.join(own, 'binding.gyp'));
-  };
-  found.installScripts = placed.filter(scripted).map(({ name, version: v }) => `${name}@${v}`).sort();
-  if (JSON.stringify(found.installScripts) !== JSON.stringify(facts.installScripts)) differs.push(`installScripts is ${listed(facts.installScripts)}, and npm records an install script it did not run for ${listed(found.installScripts)}`);
+  if (Math.abs(facts.installedBytes - done.bytes) > done.bytes * SIZE_MARGIN) differs.push(`installedBytes is ${facts.installedBytes}, and the check's install put ${done.bytes} bytes on the disk on the check's machine (Linux, x64): more than 1 percent apart; another system's optional packages can make an install larger or smaller`);
+  // The list's install scripts are the shrinkwrap's own flags, so each counted entry's flag is held to the package itself, read from the
+  // disk of the second install, which placed every pinned package: it declares install scripts if and only if its shrinkwrap entry has
+  // hasInstallScript: true. An entry the second install did not place, with its version and integrity, is refused by name.
+  const leftOut = [];
+  for (const [at, pinned] of counted.entries) {
+    const place = at === '' ? `node_modules/${pkg}` : at;
+    const label = at === '' ? spec : `${pinned.name ?? at.split('node_modules/').at(-1)}@${pinned.version}`;
+    const record = second.placed[place];
+    const integrity = at === '' ? found.integrity : pinned.integrity;
+    const version = at === '' ? read.version : pinned.version;
+    if (record === undefined || record.version !== version || record.integrity !== integrity || !fs.existsSync(path.join(everywhere, place, 'package.json'))) {
+      differs.push(`${label} at ${place}: npm could not be made to place it, so it cannot be read (a second install, from a lock without os, cpu, libc and engines, did not place it with the version and integrity the ${SHRINKWRAP} of ${spec} pins)`);
+      continue;
+    }
+    const placedHere = done.placed[place] !== undefined;
+    if (!placedHere) leftOut.push(label);
+    const declared = ownInstallScripts(placedManifest(everywhere, place), fs.existsSync(path.join(everywhere, place, 'binding.gyp')));
+    const elsewhere = placedHere ? '' : '; npm leaves it out of an install on this machine, and the second install placed it to be read';
+    if (declared.length > 0 && pinned.hasInstallScript !== true) differs.push(`${label} at ${place} declares an install script, and the ${SHRINKWRAP} of ${spec} does not flag it (hasInstallScript): ${declared.join(', ')}${elsewhere}`);
+    if (declared.length === 0 && pinned.hasInstallScript === true) differs.push(`the ${SHRINKWRAP} of ${spec} flags ${label} at ${place} as declaring an install script (hasInstallScript), and its own package.json names no preinstall, install or postinstall and it holds no binding.gyp${elsewhere}`);
+  }
+  found.installScripts = counted.installScripts;
+  if (JSON.stringify(found.installScripts) !== JSON.stringify(facts.installScripts)) differs.push(`installScripts is ${listed(facts.installScripts)}, and the ${SHRINKWRAP} of ${spec} flags an install script (hasInstallScript, not run) for ${listed(found.installScripts)}: the set of the counted entries it flags, each written once`);
   const startAt = path.join(packageFolder, start);
   const startOk = (() => {
     try {
@@ -398,9 +445,10 @@ try {
   );
   measured.push(
     `kind               Node module, the npm package ${spec}`,
-    `installs           ${placed.length} packages: ${placed.map(({ name, version: v }) => `${name}@${v}`).sort().join(', ')}`,
-    `installed size     ${done.bytes} bytes`,
+    `installs           ${placed.length} packages on the check's machine (Linux, x64); the entry counts ${facts.packages}: ${placed.map(({ name, version: v }) => `${name}@${v}`).sort().join(', ')}`,
+    `installed size     ${done.bytes} bytes on the check's machine (Linux, x64); another system's optional packages can make an install larger or smaller`,
     `install scripts not run  ${listed(found.installScripts)}`,
+    `placed to be read  ${listed([...new Set(leftOut)].sort())}: pinned packages npm leaves out of an install on this machine, placed by a second install from the same lock without its os, cpu, libc and engines fields, and read from its disk`,
     `source             ${found.source ?? '(none read)'} at ${found.revision ?? '(none read)'}: the signing certificate of npm's provenance statement`,
     `signatures         ${signatureLine}`,
     `install            ${done.command}`,

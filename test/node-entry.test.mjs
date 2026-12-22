@@ -116,9 +116,11 @@ test('each fact of a Node version is required and of its own form', () => {
   refused(entryText({ node: nodeBlock({ '0.13.0': facts({ size: 1 }) }) }), 'found "size" too.');
   refused(entryText({ node: nodeBlock({ '0.13.0': facts({ engines: '24' }) }) }), 'Expected the engines of Node version "0.13.0" to be a Node version range such as ">=24.20.0 <25", each comparator with its operator');
   refused(entryText({ node: nodeBlock({ '0.13.0': facts({ packages: 0 }) }) }), 'Expected "packages" of Node version "0.13.0" to be a whole number of at least 1');
-  refused(entryText({ node: nodeBlock({ '0.13.0': facts({ installedBytes: 1.5 }) }) }), 'Expected "installedBytes" of Node version "0.13.0" to be a whole number');
+  refused(entryText({ node: nodeBlock({ '0.13.0': facts({ installedBytes: 1.5 }) }) }), 'Expected "installedBytes" of Node version "0.13.0" to be a whole number: the bytes the check\'s install put on the disk on the check\'s machine (Linux, x64); another system\'s optional packages can make an install larger or smaller');
   refused(entryText({ node: nodeBlock({ '0.13.0': facts({ installScripts: ['protobufjs'] }) }) }), 'Expected "installScripts" of Node version "0.13.0" to be a list of npm packages, each written name@version, sorted, each once');
   refused(entryText({ node: nodeBlock({ '0.13.0': facts({ installScripts: ['b@1.0.0', 'a@1.0.0'] }) }) }), 'sorted, each once');
+  refused(entryText({ node: nodeBlock({ '0.13.0': facts({ installScripts: ['a@1.0.0', 'a@1.0.0'] }) }) }), 'the set of those counted entries whose shrinkwrap entry declares install scripts (hasInstallScript), each written name@version (one that sits at two places is written once), sorted');
+  refused(entryText({ node: nodeBlock({ '0.13.0': facts({ packages: 0 }) }) }), "the number of entries under `packages` of the module's own npm-shrinkwrap.json: the root, which is the module itself, and every other entry not marked `dev: true`; an optional package counts, whether or not npm places it on a person's machine");
   refused(entryText({ node: nodeBlock({ '0.13.0': facts({ source: 'http://github.com/acme/scan' }) }) }), 'Expected the source of Node version "0.13.0" to be an https:// link');
   refused(entryText({ node: nodeBlock({ '0.13.0': facts({ revision: 'c'.repeat(7) }) }) }), 'Expected the revision of Node version "0.13.0" to be the whole commit its provenance names: 40 or 64 lower case hex digits');
   refused(entryText({ node: nodeBlock({ '1.0.0+build': facts() }) }), 'Expected each key of "node.versions" to be a version such as "0.1.0"');

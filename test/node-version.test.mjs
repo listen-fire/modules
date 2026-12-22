@@ -18,7 +18,7 @@ import zlib from 'node:zlib';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { certificate } from './fixtures/certificate.mjs';
-import { packagesOnDisk } from '../scripts/install-like-listen-fire.mjs';
+import { Refusal, differences, foldedTwins, listedCounts, packagesOnDisk, pinnedTree } from '../scripts/install-like-listen-fire.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scratchRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lf-list-node-version-')));
@@ -126,19 +126,20 @@ before(async () => {
 after(async () => registry?.close());
 
 const SCAN = { name: '@acme/scan', version: '1.0.0', main: 'index.js', engines: { node: '>=24.20.0 <25' }, dependencies: { leaf: '^1.0.0' }, lfNode: { reaches: ['api.acme.example'] } };
-const shrinkwrapOf = (packages = {}) =>
+// The root entry is the module itself, so it names the version being published.
+const shrinkwrapOf = (packages = {}, version = '1.0.0') =>
   JSON.stringify({
     name: '@acme/scan',
-    version: '1.0.0',
+    version,
     lockfileVersion: 3,
     requires: true,
-    packages: { '': { name: '@acme/scan', version: '1.0.0', dependencies: { leaf: '^1.0.0' } }, 'node_modules/leaf': { version: '1.0.0', resolved: leaf.resolved, integrity: leaf.integrity, hasInstallScript: true }, ...packages },
+    packages: { '': { name: '@acme/scan', version, dependencies: { leaf: '^1.0.0' } }, 'node_modules/leaf': { version: '1.0.0', resolved: leaf.resolved, integrity: leaf.integrity, hasInstallScript: true }, ...packages },
   });
 const START = 'name: scan\nmodule: "@acme/scan"\n';
 // Publishes a version of @acme/scan on the loopback registry and returns its entry and the entry's path.
 function publish({ version = '1.0.0', manifest = {}, extra, provenance, bytes, facts = {}, entry = {} } = {}) {
   const published = { ...SCAN, version, ...manifest };
-  const files = extra ?? { 'npm-shrinkwrap.json': shrinkwrapOf(), 'lf-external.yaml': START };
+  const files = extra ?? { 'npm-shrinkwrap.json': shrinkwrapOf({}, version), 'lf-external.yaml': START };
   const added = registry.add(published, { extra: files, provenance, bytes });
   const fields = {
     name: '@acme/scan',
@@ -258,7 +259,7 @@ test('a Node version whose every fact is true passes, through the job\'s own scr
     assert.doesNotMatch(measured, line);
   }
   assert.match(measured, /^ocr=@acme\/scan 1\.0\.0 is a Node module, not a WebAssembly component\./m);
-  for (const line of [/kind +Node module, the npm package @acme\/scan@1\.0\.0/, /installs +2 packages: @acme\/scan@1\.0\.0, leaf@1\.0\.0/, new RegExp(`installed size +${published.bytes} bytes`), /install scripts not run +leaf@1\.0\.0/, /source +https:\/\/github\.com\/acme\/scan at c0ffee0{34}: the signing certificate of npm's provenance statement/, /signatures +not checked: --no-signature-check/, /verified by npm: nothing: the signature step did not run \(--no-signature-check\); not verified by this check: /]) assert.match(measured, line);
+  for (const line of [/kind +Node module, the npm package @acme\/scan@1\.0\.0/, /installs +2 packages on the check's machine \(Linux, x64\); the entry counts 2: @acme\/scan@1\.0\.0, leaf@1\.0\.0/, new RegExp(`installed size +${published.bytes} bytes`), /install scripts not run +leaf@1\.0\.0/, /source +https:\/\/github\.com\/acme\/scan at c0ffee0{34}: the signing certificate of npm's provenance statement/, /signatures +not checked: --no-signature-check/, /verified by npm: nothing: the signature step did not run \(--no-signature-check\); not verified by this check: /]) assert.match(measured, line);
   assert.match(stated, /source link +"https:\/\/github\.com\/acme\/scan"/);
   assert.ok(!fs.existsSync(MARK), 'leaf\'s install script never ran');
 });
@@ -291,7 +292,7 @@ test('an installedBytes that differs fails, and one within 1 percent passes', { 
   assert.equal(near.status, 0, near.all);
   const far = await checkVersion(rewrite(published, (facts) => (facts.installedBytes = Math.round(published.bytes * 1.02))));
   assert.equal(far.status, 1, far.all);
-  assert.match(far.all, new RegExp(`installedBytes is ${Math.round(published.bytes * 1.02)}, and the check's install put ${published.bytes} bytes on the disk: more than 1 percent apart`));
+  assert.match(far.all, new RegExp(`installedBytes is ${Math.round(published.bytes * 1.02)}, and the check's install put ${published.bytes} bytes on the disk on the check's machine \\(Linux, x64\\): more than 1 percent apart; another system's optional packages can make an install larger or smaller`));
 });
 
 test('a version without provenance fails', { skip: NO_NPM }, async () => {
@@ -325,8 +326,8 @@ test('facts in the entry that differ from the install fail: packages, install sc
   );
   assert.equal(ran.status, 1, ran.all);
   for (const said of [
-    'packages is 3, and npm placed 2 (the module included)',
-    'installScripts is (none), and npm records an install script it did not run for leaf@1.0.0',
+    "packages is 3, and the npm-shrinkwrap.json of @acme/scan@1.0.9 lists 2 entries under packages: the root, which is the module itself, and every other entry not marked dev: true; an optional package counts, whether or not npm places it on a person's machine",
+    'installScripts is (none), and the npm-shrinkwrap.json of @acme/scan@1.0.9 flags an install script (hasInstallScript, not run) for leaf@1.0.0',
     'engines is ">=24", and the package\'s engines.node is ">=24.20.0 <25"',
     'the install entry lf-external.ocr.yaml is not a file in the installed package',
     'hosts is ["api.acme.example"], and the package declares lfNode.reaches ["api.acme.example","files.acme.example"]',
@@ -334,8 +335,188 @@ test('facts in the entry that differ from the install fail: packages, install sc
   assert.match(ran.all, /Write the facts of 1\.0\.9 as the check found them:/);
 });
 
+test('the package count is the shrinkwrap\'s entries, the module included: an optional package for another system counts, though npm places none of it here, and a count off by one either way fails', { skip: NO_NPM }, async () => {
+  // npm leaves an optional package out when its `os` is not this machine's; the list still pins it, so the count and the install script list hold it.
+  const foreign = registry.add({ name: 'plan9-only', version: '1.0.0', os: ['plan9'], scripts: { postinstall: 'node -e 0' } }, { provenance: false });
+  const shrinkwrap = JSON.stringify({
+    name: '@acme/scan',
+    version: '1.0.30',
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      '': { name: '@acme/scan', version: '1.0.30', dependencies: { leaf: '^1.0.0' }, optionalDependencies: { 'plan9-only': '1.0.0' } },
+      'node_modules/leaf': { version: '1.0.0', resolved: leaf.resolved, integrity: leaf.integrity, hasInstallScript: true },
+      'node_modules/plan9-only': { version: '1.0.0', resolved: foreign.resolved, integrity: foreign.integrity, optional: true, os: ['plan9'], hasInstallScript: true },
+    },
+  });
+  const options = { version: '1.0.30', manifest: { optionalDependencies: { 'plan9-only': '1.0.0' } }, extra: { 'npm-shrinkwrap.json': shrinkwrap, 'lf-external.yaml': START }, facts: { packages: 3, installScripts: ['leaf@1.0.0', 'plan9-only@1.0.0'] } };
+  const published = await trueEntry(options);
+  assert.equal(published.text.node.versions['1.0.30'].packages, 3);
+  const passes = await checkVersion(published);
+  assert.equal(passes.status, 0, passes.all);
+  for (const wrong of [2, 4]) {
+    const ran = await checkVersion(rewrite(published, (facts) => (facts.packages = wrong)));
+    assert.equal(ran.status, 1, ran.all);
+    assert.ok(ran.all.includes(`packages is ${wrong}, and the npm-shrinkwrap.json of @acme/scan@1.0.30 lists 3 entries under packages: the root, which is the module itself, and every other entry not marked dev: true`), ran.all);
+  }
+});
+
+test('a package npm placed whose own package.json declares an install script that the shrinkwrap does not flag is refused by name', { skip: NO_NPM }, async () => {
+  const shrinkwrap = JSON.stringify({ name: '@acme/scan', version: '1.0.31', lockfileVersion: 3, requires: true, packages: { '': { name: '@acme/scan', version: '1.0.31', dependencies: { leaf: '^1.0.0' } }, 'node_modules/leaf': { version: '1.0.0', resolved: leaf.resolved, integrity: leaf.integrity } } });
+  const published = publish({ version: '1.0.31', extra: { 'npm-shrinkwrap.json': shrinkwrap, 'lf-external.yaml': START }, facts: { installScripts: [] } });
+  const ran = await checkVersion(published);
+  assert.equal(ran.status, 1, ran.all);
+  assert.ok(ran.all.includes('leaf@1.0.0 at node_modules/leaf declares an install script, and the npm-shrinkwrap.json of @acme/scan@1.0.31 does not flag it (hasInstallScript)'), ran.all);
+});
+
+// A version of @acme/scan whose one dependency, `name`, npm places on every machine, its file `bytes` and its shrinkwrap entry flagged when `flag`.
+function oneDependency({ version, name, bytes, flag }) {
+  const added = registry.add({ name, version: '1.0.0' }, { provenance: false, bytes });
+  const pinned = { version: '1.0.0', resolved: added.resolved, integrity: added.integrity, ...(flag ? { hasInstallScript: true } : {}) };
+  const shrinkwrap = JSON.stringify({ name: '@acme/scan', version, lockfileVersion: 3, requires: true, packages: { '': { name: '@acme/scan', version, dependencies: { [name]: '1.0.0' } }, [`node_modules/${name}`]: pinned } });
+  return publish({ version, manifest: { dependencies: { [name]: '1.0.0' } }, extra: { 'npm-shrinkwrap.json': shrinkwrap, 'lf-external.yaml': START }, facts: { installScripts: flag ? [`${name}@1.0.0`] : [] } });
+}
+
+test('a placed package\'s package.json is read as npm reads it: a leading byte order mark dropped, so its install script is seen; one that is still not a JSON object is refused by name', { skip: NO_NPM }, async () => {
+  const marked = await checkVersion(oneDependency({ version: '1.0.53', name: 'marked', bytes: pack(`\uFEFF${JSON.stringify({ name: 'marked', version: '1.0.0', scripts: { postinstall: 'node -e 0' } })}`) }));
+  assert.equal(marked.status, 1, marked.all);
+  assert.ok(marked.all.includes('marked@1.0.0 at node_modules/marked declares an install script, and the npm-shrinkwrap.json of @acme/scan@1.0.53 does not flag it (hasInstallScript): its package.json names postinstall'), marked.all);
+  assert.doesNotMatch(marked.all, /SyntaxError/);
+  const garbled = await checkVersion(oneDependency({ version: '1.0.54', name: 'garbled', bytes: pack('["garbled", "1.0.0"]') }));
+  assert.equal(garbled.status, 1, garbled.all);
+  assert.ok(garbled.all.includes('the package.json npm placed at node_modules/garbled is not a JSON object (read as npm reads it, a leading byte order mark dropped)'), garbled.all);
+  assert.doesNotMatch(garbled.all, /SyntaxError|TypeError/);
+});
+
+// A version of @acme/scan whose one dependency is an optional package for Windows, which npm places nowhere but Windows: `flag` is its
+// shrinkwrap entry's hasInstallScript, `integrity` the one the shrinkwrap pins (its file's own unless given).
+function windowsOnly({ version, name, manifest = {}, extra = {}, bytes, flag, integrity, installScripts = [] }) {
+  const added = registry.add({ name, version: '1.0.0', os: ['win32'], ...manifest }, { provenance: false, extra, bytes });
+  const pinned = { version: '1.0.0', resolved: added.resolved, integrity: integrity ?? added.integrity, optional: true, os: ['win32'], ...(flag ? { hasInstallScript: true } : {}) };
+  const shrinkwrap = JSON.stringify({ name: '@acme/scan', version, lockfileVersion: 3, requires: true, packages: { '': { name: '@acme/scan', version, optionalDependencies: { [name]: '1.0.0' } }, [`node_modules/${name}`]: pinned } });
+  return publish({ version, manifest: { dependencies: {}, optionalDependencies: { [name]: '1.0.0' } }, extra: { 'npm-shrinkwrap.json': shrinkwrap, 'lf-external.yaml': START }, facts: { packages: 2, installScripts } });
+}
+
+// The suffix of a refusal for a package npm leaves out of the check's own install: the second install placed it, and the check read the disk.
+const LEFT_OUT = '; npm leaves it out of an install on this machine, and the second install placed it to be read';
+const placedToBeRead = (ran) => /placed to be read +(.*?): pinned packages npm leaves out/.exec(ran.all)?.[1];
+
+test('a second install places every pinned package npm leaves out here: another os, another cpu, each libc and an unmet engines.node, each read from the disk, the first install placing none it leaves out', { skip: NO_NPM }, async () => {
+  const glibc = process.platform === 'linux' && process.report.getReport().header.glibcVersionRuntime !== undefined;
+  const musl = process.platform === 'linux' && !glibc;
+  // Each package's own package.json names the same field as its shrinkwrap entry, so npm could read it from either.
+  const kinds = [
+    ['win-only', { os: ['win32'] }, { postinstall: true }, process.platform === 'win32'],
+    ['s390x-only', { cpu: ['s390x'] }, { gyp: true }, process.arch === 's390x'],
+    ['musl-only', { libc: ['musl'] }, {}, musl],
+    ['glibc-only', { libc: ['glibc'] }, {}, glibc],
+    ['engines-high', { engines: { node: '>=99' } }, {}, false],
+  ];
+  const version = '1.0.46';
+  const packages = { '': { name: '@acme/scan', version, optionalDependencies: {} } };
+  for (const [name, fields, { postinstall, gyp }] of kinds) {
+    const added = registry.add({ name, version: '1.0.0', ...fields, ...(postinstall ? { scripts: { postinstall: 'node -e 0' } } : {}) }, { provenance: false, extra: gyp ? { 'binding.gyp': '{"targets":[]}\n' } : {} });
+    packages[''].optionalDependencies[name] = '1.0.0';
+    packages[`node_modules/${name}`] = { version: '1.0.0', resolved: added.resolved, integrity: added.integrity, optional: true, ...fields, ...(postinstall || gyp ? { hasInstallScript: true } : {}) };
+  }
+  const shrinkwrap = JSON.stringify({ name: '@acme/scan', version, lockfileVersion: 3, requires: true, packages });
+  const published = await trueEntry({ version, manifest: { dependencies: {}, optionalDependencies: packages[''].optionalDependencies }, extra: { 'npm-shrinkwrap.json': shrinkwrap, 'lf-external.yaml': START }, facts: { packages: 6, installScripts: ['s390x-only@1.0.0', 'win-only@1.0.0'] } });
+  const ran = await checkVersion(published);
+  assert.equal(ran.status, 0, ran.all);
+  const leftOut = kinds.filter(([, , , here]) => !here).map(([name]) => `${name}@1.0.0`).sort();
+  assert.equal(placedToBeRead(ran), leftOut.join(', '), ran.all);
+  const installs = /installs +.*/.exec(ran.all)[0];
+  assert.ok(installs.startsWith(`installs           ${6 - leftOut.length} packages on the check's machine (Linux, x64); the entry counts 6: `), installs);
+  for (const name of leftOut) assert.ok(!installs.includes(name), `the first install leaves ${name} out here:\n${installs}`);
+});
+
+test('an optional package npm leaves out here is placed by the second install and read from its disk: an install script its shrinkwrap entry does not flag is refused by name, and the honest entry passes', { skip: NO_NPM }, async () => {
+  const hidden = await checkVersion(windowsOnly({ version: '1.0.40', name: 'win-hidden', manifest: { scripts: { postinstall: 'node -e 0' } } }));
+  assert.equal(hidden.status, 1, hidden.all);
+  assert.ok(hidden.all.includes(`win-hidden@1.0.0 at node_modules/win-hidden declares an install script, and the npm-shrinkwrap.json of @acme/scan@1.0.40 does not flag it (hasInstallScript): its package.json names postinstall${LEFT_OUT}`), hidden.all);
+  const twin = windowsOnly({ version: '1.0.42', name: 'win-honest', manifest: { scripts: { postinstall: 'node -e 0' } }, flag: true, installScripts: ['win-honest@1.0.0'] });
+  const first = await checkVersion(twin);
+  const passes = await checkVersion(rewrite(twin, (facts) => (facts.installedBytes = measuredBytes(first))));
+  assert.equal(passes.status, 0, passes.all);
+  const flagOnly = await checkVersion(windowsOnly({ version: '1.0.43', name: 'win-flag-only', flag: true, installScripts: ['win-flag-only@1.0.0'] }));
+  assert.equal(flagOnly.status, 1, flagOnly.all);
+  assert.ok(flagOnly.all.includes('the npm-shrinkwrap.json of @acme/scan@1.0.43 flags win-flag-only@1.0.0 at node_modules/win-flag-only as declaring an install script (hasInstallScript), and its own package.json names no preinstall, install or postinstall and it holds no binding.gyp'), flagOnly.all);
+});
+
+test('an optional package npm leaves out here with a binding.gyp and no install script is refused when its shrinkwrap entry does not flag it', { skip: NO_NPM }, async () => {
+  const ran = await checkVersion(windowsOnly({ version: '1.0.44', name: 'win-gyp', extra: { 'binding.gyp': '{"targets":[]}\n' } }));
+  assert.equal(ran.status, 1, ran.all);
+  assert.ok(ran.all.includes(`win-gyp@1.0.0 at node_modules/win-gyp declares an install script, and the npm-shrinkwrap.json of @acme/scan@1.0.44 does not flag it (hasInstallScript): it holds a binding.gyp, which npm builds with node-gyp${LEFT_OUT}`), ran.all);
+});
+
+// Four files for a package npm leaves out here, each of which a tar reader other than npm's could read as holding no install script.
+// npm unpacks every one of them, so the second install puts the hidden binding.gyp or package.json on the disk and the check reads it.
+function hiding(name, version, hidden) {
+  const plain = JSON.stringify({ name, version, os: ['win32'] });
+  const pax = (records) => Buffer.from(records.map((record) => {
+    let size = record.length + 3;
+    while (`${size} ${record}\n`.length !== size) size += 1;
+    return `${size} ${record}\n`;
+  }).join(''));
+  const gyp = '{"targets":[]}\n';
+  const tails = {
+    // A lone empty block, then more entries: npm reads on until two empty blocks in a row.
+    'lone-zero': [EMPTY_BLOCK, tarEntry('package/binding.gyp', gyp)],
+    // A pax header naming the path twice: npm keeps the last.
+    'pax-twice': [tarEntry('PaxHeader', pax(['path=package/README', 'path=package/binding.gyp']), { type: 'x' }), tarEntry('package/README', gyp)],
+    // An old GNU magic with a prefix field: npm applies a prefix only to a ustar 00 header.
+    'gnu-prefix': [tarEntry('package/binding.gyp', gyp, { magic: 'ustar  \0', prefix: 'package/q' })],
+    // A second package.json after a lone empty block, naming a postinstall.
+    'second-manifest': [EMPTY_BLOCK, tarEntry('package/package.json', JSON.stringify({ name, version, os: ['win32'], scripts: { postinstall: 'node -e 0' } }))],
+  };
+  return zlib.gzipSync(Buffer.concat([tarEntry('package/package.json', plain), tarEntry('package/index.js', 'module.exports = 1;\n'), ...tails[hidden], EMPTY_BLOCK, EMPTY_BLOCK]));
+}
+
+test('a binding.gyp or an install script hidden from a tar reader in a package npm leaves out here is refused, because npm placed it and the disk shows it; the honest twin passes', { skip: NO_NPM }, async () => {
+  for (const [version, hidden, said] of [
+    ['1.0.47', 'lone-zero', 'it holds a binding.gyp, which npm builds with node-gyp'],
+    ['1.0.48', 'pax-twice', 'it holds a binding.gyp, which npm builds with node-gyp'],
+    ['1.0.49', 'gnu-prefix', 'it holds a binding.gyp, which npm builds with node-gyp'],
+    ['1.0.50', 'second-manifest', 'its package.json names postinstall'],
+  ]) {
+    const name = `win-${hidden}`;
+    const ran = await checkVersion(windowsOnly({ version, name, bytes: hiding(name, '1.0.0', hidden) }));
+    assert.equal(ran.status, 1, ran.all);
+    assert.ok(ran.all.includes(`${name}@1.0.0 at node_modules/${name} declares an install script, and the npm-shrinkwrap.json of @acme/scan@${version} does not flag it (hasInstallScript): ${said}${LEFT_OUT}`), `${hidden}:\n${ran.all}`);
+  }
+  const twin = windowsOnly({ version: '1.0.51', name: 'win-lone-zero-honest', bytes: hiding('win-lone-zero-honest', '1.0.0', 'lone-zero'), flag: true, installScripts: ['win-lone-zero-honest@1.0.0'] });
+  const first = await checkVersion(twin);
+  const passes = await checkVersion(rewrite(twin, (facts) => (facts.installedBytes = measuredBytes(first))));
+  assert.equal(passes.status, 0, passes.all);
+});
+
+test('a pinned package the second install cannot place is refused by name: npm leaves out an optional package whose file is not the one its integrity pins', { skip: NO_NPM }, async () => {
+  const ran = await checkVersion(windowsOnly({ version: '1.0.45', name: 'win-other-bytes', integrity: SRI('the file the author packed') }));
+  assert.equal(ran.status, 1, ran.all);
+  assert.ok(ran.all.includes('win-other-bytes@1.0.0 at node_modules/win-other-bytes: npm could not be made to place it, so it cannot be read (a second install, from a lock without os, cpu, libc and engines, did not place it with the version and integrity the npm-shrinkwrap.json of @acme/scan@1.0.45 pins)'), ran.all);
+});
+
+test('two paths in one package that differ only by letter case or Unicode form are named as twins, a disk that ignores case keeping one of them', () => {
+  assert.deepEqual(foldedTwins(['package.json', 'index.js', 'PACKAGE.JSON']), [['PACKAGE.JSON', 'package.json']]);
+  assert.deepEqual(foldedTwins(['caf\u00e9.js', 'cafe\u0301.js']), [['cafe\u0301.js', 'caf\u00e9.js']]);
+  assert.deepEqual(foldedTwins(['stra\u00dfe', 'STRASSE', 'lib']), [['STRASSE', 'stra\u00dfe']]);
+  assert.deepEqual(foldedTwins(['a.js', 'b.js', 'lib']), []);
+});
+
+// macOS and Windows keep one file for two names that differ only by case, so the fixture can be unpacked only on a disk that keeps both.
+fs.writeFileSync(path.join(scratchRoot, 'case-probe'), '');
+const IGNORES_CASE = fs.existsSync(path.join(scratchRoot, 'CASE-PROBE')) && 'this disk ignores letter case, so it cannot hold the two paths';
+
+test('a package the second install placed that holds two paths differing only by letter case is refused by name with both paths', { skip: NO_NPM || IGNORES_CASE }, async () => {
+  const name = 'win-case-twins';
+  const tar = Buffer.concat([tarEntry('package/package.json', JSON.stringify({ name, version: '1.0.0', os: ['win32'] })), tarEntry('package/PACKAGE.JSON', JSON.stringify({ name, version: '1.0.0', os: ['win32'], scripts: { postinstall: 'node -e 0' } })), EMPTY_BLOCK, EMPTY_BLOCK]);
+  const ran = await checkVersion(windowsOnly({ version: '1.0.52', name, bytes: zlib.gzipSync(tar) }));
+  assert.equal(ran.status, 1, ran.all);
+  assert.ok(ran.all.includes(`${name}@1.0.0 at node_modules/${name} holds "PACKAGE.JSON" and "package.json", two paths a disk that ignores letter case and Unicode form keeps as one file (as on macOS and Windows), so the check's disk does not show what a person gets`), ran.all);
+});
+
 test('a package carrying its own node_modules, or naming a dependency by a form that is not the registry\'s, fails before npm installs anything', { skip: NO_NPM }, async () => {
-  const carrying = await checkVersion(publish({ version: '1.0.10', extra: { 'npm-shrinkwrap.json': shrinkwrapOf(), 'lf-external.yaml': START, 'node_modules/leaf/package.json': '{"name":"leaf","version":"1.0.0"}', 'node_modules/leaf/index.js': 'module.exports = 2;\n' } }));
+  const carrying = await checkVersion(publish({ version: '1.0.10', extra: { 'npm-shrinkwrap.json': shrinkwrapOf({}, '1.0.10'), 'lf-external.yaml': START, 'node_modules/leaf/package.json': '{"name":"leaf","version":"1.0.0"}', 'node_modules/leaf/index.js': 'module.exports = 2;\n' } }));
   assert.equal(carrying.status, 1, carrying.all);
   assert.match(carrying.all, /the file of @acme\/scan@1\.0\.10 carries its own node_modules \("package\/node_modules\//);
   for (const [version, dependencies, said] of [
@@ -387,7 +568,7 @@ test('the released listen-fire installs the Node version, in place of the mirror
 
 // ---- a tar file built by hand, for the case where two readers of one file disagree ----
 
-function tarEntry(name, content) {
+function tarEntry(name, content, { type = '0', magic = 'ustar\u000000', prefix = '' } = {}) {
   const body = Buffer.from(content);
   const header = Buffer.alloc(512);
   const field = (at, width, text) => header.write(text, at, width, 'ascii');
@@ -398,8 +579,9 @@ function tarEntry(name, content) {
   field(124, 12, `${body.length.toString(8).padStart(11, '0')}\0`);
   field(136, 12, '00000000000\0');
   header.fill(' ', 148, 156);
-  field(156, 1, '0');
-  field(257, 8, 'ustar\u000000');
+  field(156, 1, type);
+  field(257, 8, magic);
+  field(345, 155, prefix);
   let sum = 0;
   for (const byte of header) sum += byte;
   field(148, 8, `${sum.toString(8).padStart(6, '0')}\0 `);
@@ -412,7 +594,7 @@ test('one reading of the package: a file whose second package.json only npm read
   const seen = JSON.stringify({ ...SCAN, version }, null, 2);
   const hidden = JSON.stringify({ ...SCAN, version, engines: { node: '>=1' } }, null, 2);
   // The check's reader stops at the first empty block; npm's unpacker reads on until two in a row, so only npm sees the second package.json.
-  const tar = Buffer.concat([tarEntry('package/package.json', seen), tarEntry('package/npm-shrinkwrap.json', shrinkwrapOf()), tarEntry('package/lf-external.yaml', START), tarEntry('package/index.js', 'module.exports = 1;\n'), EMPTY_BLOCK, tarEntry('package/package.json', hidden), EMPTY_BLOCK, EMPTY_BLOCK]);
+  const tar = Buffer.concat([tarEntry('package/package.json', seen), tarEntry('package/npm-shrinkwrap.json', shrinkwrapOf({}, version)), tarEntry('package/lf-external.yaml', START), tarEntry('package/index.js', 'module.exports = 1;\n'), EMPTY_BLOCK, tarEntry('package/package.json', hidden), EMPTY_BLOCK, EMPTY_BLOCK]);
   const ran = await checkVersion(publish({ version, bytes: zlib.gzipSync(tar) }));
   assert.equal(ran.status, 1, ran.all);
   assert.match(ran.all, /one file different: the package\.json npm placed in node_modules\/@acme\/scan \(\d+ bytes, sha256 [0-9a-f]{64}\) is not byte for byte the package\.json the check read out of the packed file/);
@@ -536,4 +718,81 @@ test('the disk walk refuses a .bin link that points outside, and a stray inside 
   const notFolder = scratch('walk');
   put(notFolder, 'node_modules/.bin', 'a file where the folder goes');
   assert.deepEqual(packagesOnDisk(notFolder).get('node_modules/.bin'), { stray: 'a .bin that is not a folder' });
+});
+
+test('the count is the root, which is the module itself, and every other entry not marked dev: true; the install script list is a set naming the root by the module\'s own name; a root with no entry, a mark, or another name or version is refused', () => {
+  const sri = SRI('x');
+  const module = { name: '@acme/scan', version: '1.0.0' };
+  const shrinkwrap = (root, more = {}) => ({ name: '@acme/scan', version: '1.0.0', packages: { ...(root === undefined ? {} : { '': root }), ...more } });
+  const counted = listedCounts(
+    shrinkwrap(
+      { name: '@acme/scan', version: '1.0.0', hasInstallScript: true, dependencies: { a: '1.0.0', b: '1.0.0' } },
+      {
+        'node_modules/a': { version: '1.0.0', integrity: sri },
+        'node_modules/a/node_modules/x': { version: '1.0.0', integrity: sri, hasInstallScript: true },
+        'node_modules/b': { version: '1.0.0', integrity: sri },
+        'node_modules/b/node_modules/x': { version: '1.0.0', integrity: sri, hasInstallScript: true },
+        'node_modules/tooling': { version: '1.0.0', integrity: sri, dev: true, hasInstallScript: true },
+        'node_modules/maybe': { version: '1.0.0', integrity: sri, devOptional: true },
+      },
+    ),
+    module,
+  );
+  assert.equal(counted.packages, 6);
+  assert.deepEqual(counted.installScripts, ['@acme/scan@1.0.0', 'x@1.0.0']);
+  const refused = (list, said) => assert.throws(() => listedCounts(list, module), (error) => error instanceof Refusal && error.message === said, said);
+  refused(shrinkwrap(undefined, { 'node_modules/a': { version: '1.0.0', integrity: sri } }), 'the npm-shrinkwrap.json of @acme/scan@1.0.0 has no root entry ("") under packages, so it does not say the module is the list\'s root: a shrinkwrap with no root entry is refused');
+  for (const [mark, value] of [['dev', true], ['optional', true], ['devOptional', true], ['peer', true], ['dev', false]]) {
+    refused(shrinkwrap({ ...module, [mark]: value }), `the root entry ("") of the npm-shrinkwrap.json of @acme/scan@1.0.0 carries ${mark}: the root is the module itself, which an install always places, so a root entry carrying dev, optional, devOptional or peer at all is refused`);
+  }
+  for (const root of [{ name: 'left-pad', version: '1.0.0' }, { name: '@acme/scan', version: '9.9.9' }, { version: '1.0.0' }]) {
+    refused(shrinkwrap(root), `the root entry ("") of the npm-shrinkwrap.json of @acme/scan@1.0.0 names ${root.name ?? '(no name)'}@${root.version}: the root is the module itself, so its name and version are those of the module's own package.json`);
+  }
+});
+
+test('a placed package whose shrinkwrap entry is marked dev: true is refused by name', () => {
+  const sri = SRI('x');
+  const expected = new Map([['node_modules/tooling', { version: '1.0.0', integrity: sri, mayBeAbsent: true, dev: true, name: 'tooling' }]]);
+  const problems = differences({ placed: { 'node_modules/tooling': { version: '1.0.0', integrity: sri } }, onDisk: new Map([['node_modules/tooling', { name: 'tooling', version: '1.0.0' }]]), expected, whose: "@acme/scan@1.0.0's npm-shrinkwrap.json" });
+  assert.deepEqual(problems, ["one package different: npm placed tooling@1.0.0 at node_modules/tooling, which @acme/scan@1.0.0's npm-shrinkwrap.json marks dev: true; npm leaves such an entry out of an install, and the list does not count it"]);
+});
+
+test('the module is always counted and held to its flag, read from the disk: a root marked dev: true is refused before npm runs, and a binding.gyp hidden from a tar reader in the module\'s own file is refused because npm placed it', { skip: NO_NPM }, async () => {
+  const marked = JSON.stringify({ name: '@acme/scan', version: '1.0.55', lockfileVersion: 3, requires: true, packages: { '': { name: '@acme/scan', version: '1.0.55', dev: true, dependencies: { leaf: '^1.0.0' } }, 'node_modules/leaf': { version: '1.0.0', resolved: leaf.resolved, integrity: leaf.integrity, hasInstallScript: true } } });
+  const dev = await checkVersion(publish({ version: '1.0.55', manifest: { scripts: { postinstall: 'node -e 0' } }, extra: { 'npm-shrinkwrap.json': marked, 'lf-external.yaml': START }, facts: { packages: 1 } }));
+  assert.equal(dev.status, 1, dev.all);
+  assert.ok(dev.all.includes('the root entry ("") of the npm-shrinkwrap.json of @acme/scan@1.0.55 carries dev: the root is the module itself'), dev.all);
+  assert.doesNotMatch(dev.all, /npm ci/);
+  const version = '1.0.56';
+  const tar = Buffer.concat([tarEntry('package/package.json', JSON.stringify({ ...SCAN, version })), tarEntry('package/npm-shrinkwrap.json', JSON.stringify({ name: '@acme/scan', version, lockfileVersion: 3, requires: true, packages: { '': { name: '@acme/scan', version, dependencies: { leaf: '^1.0.0' } }, 'node_modules/leaf': { version: '1.0.0', resolved: leaf.resolved, integrity: leaf.integrity, hasInstallScript: true } } })), tarEntry('package/lf-external.yaml', START), tarEntry('package/index.js', 'module.exports = 1;\n'), EMPTY_BLOCK, tarEntry('package/binding.gyp', '{"targets":[]}\n'), EMPTY_BLOCK, EMPTY_BLOCK]);
+  const hidden = await checkVersion(publish({ version, bytes: zlib.gzipSync(tar) }));
+  assert.equal(hidden.status, 1, hidden.all);
+  assert.ok(hidden.all.includes(`@acme/scan@${version} at node_modules/@acme/scan declares an install script, and the npm-shrinkwrap.json of @acme/scan@${version} does not flag it (hasInstallScript): it holds a binding.gyp, which npm builds with node-gyp`), hidden.all);
+});
+
+test('the pinned list is read as listen-fire reads it before npm runs: a bundled entry, an entry that bundles, and an unpinned dependency of an optional entry or an optional dependency are each refused by name', () => {
+  const at = 'http://127.0.0.1:9/';
+  const pin = (extra = {}) => ({ version: '1.0.0', resolved: `${at}p/-/p-1.0.0.tgz`, integrity: SRI('p'), ...extra });
+  const manifest = { name: '@acme/scan', version: '1.0.0', optionalDependencies: { opt: '1.0.0' } };
+  const tree = (packages, top = manifest) => () => pinnedTree({ shrinkwrap: { packages: { '': {}, ...packages } }, manifest: top, registry: at });
+  const refusedWith = (run, said) => assert.throws(run, (error) => error instanceof Refusal && error.message.includes(said), said);
+  refusedWith(tree({ 'node_modules/opt': pin({ optional: true }), 'node_modules/inner': pin({ inBundle: true }) }), "@acme/scan@1.0.0's npm-shrinkwrap.json lists inner@1.0.0 at node_modules/inner as bundled inside another package, which npm takes from that package's file, not from the registry");
+  refusedWith(tree({ 'node_modules/opt': pin({ optional: true, bundleDependencies: ['x'] }) }), "@acme/scan@1.0.0's npm-shrinkwrap.json lists opt@1.0.0 at node_modules/opt as bundling packages inside its own file, which npm takes from that file, not from the registry");
+  refusedWith(tree({ 'node_modules/opt': pin({ optional: true, dependencies: { z: '1.0.0' } }) }), "@acme/scan@1.0.0's npm-shrinkwrap.json pins no z, which opt depends on, so npm would choose its version by range");
+  refusedWith(tree({}), "@acme/scan@1.0.0's npm-shrinkwrap.json pins no opt, which @acme/scan depends on optionally, so npm would choose its version by range");
+  assert.doesNotThrow(tree({ 'node_modules/opt': pin({ optional: true, dependencies: { z: '1.0.0' } }), 'node_modules/z': pin({ optional: true }) }));
+});
+
+test('an entry that tells npm to read its own shrinkwrap (hasShrinkwrap or _hasShrinkwrap, any value but false), the module itself included, is refused by name before npm runs', () => {
+  const at = 'http://127.0.0.1:9/';
+  const pin = (extra = {}) => ({ version: '1.0.0', resolved: `${at}p/-/p-1.0.0.tgz`, integrity: SRI('p'), ...extra });
+  const manifest = { name: '@acme/scan', version: '1.0.0', optionalDependencies: { a: '1.0.0' } };
+  const tree = (packages, root = {}) => () => pinnedTree({ shrinkwrap: { packages: { '': root, ...packages } }, manifest, registry: at });
+  const refusedWith = (run, said) => assert.throws(run, (error) => error instanceof Refusal && error.message.includes(said), said);
+  const why = "so npm would read that package's own list of packages, which this list does not pin";
+  refusedWith(tree({ 'node_modules/a': pin({ optional: true, hasShrinkwrap: true }) }), `@acme/scan@1.0.0's npm-shrinkwrap.json lists a@1.0.0 at node_modules/a as carrying hasShrinkwrap, ${why}`);
+  refusedWith(tree({ 'node_modules/a': pin({ optional: true, _hasShrinkwrap: true }) }), `lists a@1.0.0 at node_modules/a as carrying _hasShrinkwrap, ${why}`);
+  refusedWith(tree({ 'node_modules/a': pin({ optional: true }) }, { hasShrinkwrap: true }), `lists the module itself as carrying hasShrinkwrap, ${why}`);
+  refusedWith(tree({ 'node_modules/a': pin({ optional: true, hasShrinkwrap: 1 }) }), 'as carrying hasShrinkwrap');
+  assert.doesNotThrow(tree({ 'node_modules/a': pin({ optional: true, hasShrinkwrap: false, _hasShrinkwrap: false }) }, { hasShrinkwrap: false }));
 });
