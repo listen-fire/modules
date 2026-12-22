@@ -1,0 +1,11 @@
+{
+  "name": "@lf/stripe",
+  "address": "ghcr.io/listen-fire/stripe",
+  "hosts": [
+    "api.stripe.com"
+  ],
+  "source": "https://github.com/listen-fire/stripe",
+  "versions": {
+    "0.14.3": "sha256:6544c3834a182943f99a05e4b9e45ea79cfd55d280e5ebf94d8e22dfa669b530"
+  }
+}
