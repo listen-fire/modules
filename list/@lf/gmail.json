@@ -1,0 +1,11 @@
+{
+  "name": "@lf/gmail",
+  "address": "ghcr.io/listen-fire/gmail",
+  "hosts": [
+    "gmail.googleapis.com"
+  ],
+  "source": "https://github.com/listen-fire/gmail",
+  "versions": {
+    "0.16.0": "sha256:81517e520a1a25ddb64e4f6f680f46b497edb36dbfe1f09042f5575fc48e1a5f"
+  }
+}

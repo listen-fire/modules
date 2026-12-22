@@ -1,0 +1,11 @@
+{
+  "name": "@lf/github",
+  "address": "ghcr.io/listen-fire/github",
+  "hosts": [
+    "api.github.com"
+  ],
+  "source": "https://github.com/listen-fire/github",
+  "versions": {
+    "0.14.3": "sha256:93937d0b6da19991a1f5107365a9a9af9086bde00da17781fd7d6916594ca88d"
+  }
+}
