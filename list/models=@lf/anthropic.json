@@ -1,0 +1,12 @@
+{
+  "name": "@lf/anthropic",
+  "role": "models",
+  "address": "ghcr.io/listen-fire/models-anthropic",
+  "hosts": [
+    "api.anthropic.com"
+  ],
+  "source": "https://github.com/listen-fire/models-anthropic",
+  "versions": {
+    "0.1.0": "sha256:c19b31f05673d29644e94549fb3891b959e8cc861da45e790130a38307dbeae0"
+  }
+}
