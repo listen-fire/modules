@@ -1,0 +1,10 @@
+{
+  "name": "@lf/model",
+  "role": "judge",
+  "address": "ghcr.io/listen-fire/judge-model",
+  "hosts": [],
+  "source": "https://github.com/listen-fire/judge-model",
+  "versions": {
+    "0.1.0": "sha256:355186d6d98cf0493a1e3c2b99a1f8c1bdbd278d04912bdebcee16451eb1f6c4"
+  }
+}
