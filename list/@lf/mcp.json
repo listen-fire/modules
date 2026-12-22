@@ -1,0 +1,9 @@
+{
+  "name": "@lf/mcp",
+  "address": "ghcr.io/listen-fire/mcp",
+  "hosts": [],
+  "source": "https://github.com/listen-fire/mcp",
+  "versions": {
+    "0.13.0": "sha256:38188601aaf018267d68a9010ef74b74d4f072bb637995840ca0cb77c36f3b24"
+  }
+}
