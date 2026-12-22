@@ -1,0 +1,11 @@
+{
+  "name": "@lf/dealroom",
+  "address": "ghcr.io/listen-fire/dealroom",
+  "hosts": [
+    "api.dealroom.co"
+  ],
+  "source": "https://github.com/listen-fire/dealroom",
+  "versions": {
+    "0.14.0": "sha256:d14445fb815bc9c847561ea7981585b9270e34fff8b2a7173cee641347b81535"
+  }
+}
