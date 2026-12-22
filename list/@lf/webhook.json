@@ -1,0 +1,9 @@
+{
+  "name": "@lf/webhook",
+  "address": "ghcr.io/listen-fire/webhook",
+  "hosts": [],
+  "source": "https://github.com/listen-fire/webhook",
+  "versions": {
+    "0.14.0": "sha256:0447c6dd48caef56b4c6d324424ec0ca5e4bf230f6d9aa95a4d3566a3efa4790"
+  }
+}
