@@ -11,8 +11,8 @@ name: check
 #     scripts/check-node-version.sh. It fetches the version from the npm
 #     registry, installs it the way listen-fire add does with install scripts
 #     off, and proves every fact of the entry. Its summary is the facts, for a
-#     reviewer. When a listen-fire release knows the Node kind, the install step
-#     inside it becomes `listen-fire add` (scripts/install-like-listen-fire.mjs).
+#     reviewer. listen-fire 0.18.0 knows the Node kind; until the install step
+#     inside it runs `listen-fire add`, it is scripts/install-like-listen-fire.mjs.
 #   "list checked": scripts/list-checked.sh. It works out again, from the git
 #     objects and not from another job's output, which Node versions the
 #     change sends, and passes only when "entries checked" passed and, if the
