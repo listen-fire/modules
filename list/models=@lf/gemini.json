@@ -1,0 +1,12 @@
+{
+  "name": "@lf/gemini",
+  "role": "models",
+  "address": "ghcr.io/listen-fire/models-gemini",
+  "hosts": [
+    "generativelanguage.googleapis.com"
+  ],
+  "source": "https://github.com/listen-fire/models-gemini",
+  "versions": {
+    "0.1.0": "sha256:51fc1f6a946b7fd59ff9af83ca195610c822d4cc064870b9af9f6be5bdedad89"
+  }
+}
