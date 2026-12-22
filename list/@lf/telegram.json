@@ -1,0 +1,11 @@
+{
+  "name": "@lf/telegram",
+  "address": "ghcr.io/listen-fire/telegram",
+  "hosts": [
+    "api.telegram.org"
+  ],
+  "source": "https://github.com/listen-fire/telegram",
+  "versions": {
+    "0.16.0": "sha256:8953da55461f616f1a4c9645135cd0da15564f361c71b518dd4b3e1b07eaa619"
+  }
+}
