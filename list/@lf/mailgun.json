@@ -1,0 +1,10 @@
+{
+  "name": "@lf/mailgun",
+  "address": "ghcr.io/listen-fire/mailgun",
+  "hosts": [],
+  "reachesAnyHost": "Mailgun stores each attachment on a storage host that differs by region, and a package cannot name a pattern of hosts.",
+  "source": "https://github.com/listen-fire/mailgun",
+  "versions": {
+    "0.19.0": "sha256:9a42caf88c71d2aba91cd8d653ebe31633a7743160af68cee9bf14c21e798a26"
+  }
+}
