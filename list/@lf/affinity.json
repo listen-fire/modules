@@ -1,0 +1,11 @@
+{
+  "name": "@lf/affinity",
+  "address": "ghcr.io/listen-fire/affinity",
+  "hosts": [
+    "api.affinity.co"
+  ],
+  "source": "https://github.com/listen-fire/affinity",
+  "versions": {
+    "0.16.0": "sha256:5490941769b36d1aa50db345cb6202eea3c1726eb7e53c1eeacc144e5a2f156e"
+  }
+}
