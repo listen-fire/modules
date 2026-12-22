@@ -1,0 +1,11 @@
+{
+  "name": "@lf/granola",
+  "address": "ghcr.io/listen-fire/granola",
+  "hosts": [
+    "public-api.granola.ai"
+  ],
+  "source": "https://github.com/listen-fire/granola",
+  "versions": {
+    "0.14.3": "sha256:054b7e90e2613382880aac7ec5e87c2e304eb340e70e23468dc33bc9f3928cea"
+  }
+}
