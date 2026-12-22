@@ -1,0 +1,12 @@
+{
+  "name": "@lf/dropbox",
+  "address": "ghcr.io/listen-fire/dropbox",
+  "hosts": [
+    "api.dropboxapi.com",
+    "content.dropboxapi.com"
+  ],
+  "source": "https://github.com/listen-fire/dropbox",
+  "versions": {
+    "0.13.0": "sha256:3737a082d8b1849e3303d340ac153daf25767200f7d7a0eb8c3d44bdce6d6ed9"
+  }
+}
