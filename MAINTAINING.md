@@ -161,7 +161,7 @@ Each of these needs GitHub itself.
 6. Check that the job can fetch a fork's pull request without a token: `git fetch origin refs/pull/<number>/head`, with `persist-credentials: false`.
 7. Check that `refs/pull/<number>/head` already holds the new head when the event fires. If it does not, the run for a new push fails once, and running it again passes.
 8. Check on a real runner that `::stop-commands::` stops the runner from acting on an `::error::` line inside the block.
-9. Check whether a stranger's pull request starts "list checked" before a maintainer approves the run. The approval setting holds back a fork's own workflows. This check runs from `main`, and it is safe either way: it runs nothing from the pull request.
+9. Check whether a stranger's pull request starts "list checked" before a maintainer approves the run. The approval setting holds back a fork's own workflows. This check runs from `main`, and it runs nothing from the pull request either way.
 10. Check whether the ruleset's list of who may go around it can name single people, or only roles, teams and apps. A team of maintainers works either way.
 11. Check whether GitHub accepts a pushed tree that names one path twice. The check refuses one either way.
 12. Check whether `git lfs` is set up for every repository on `ubuntu-latest`. The fetch writes no file, so no filter runs either way.
