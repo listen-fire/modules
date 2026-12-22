@@ -1,0 +1,12 @@
+{
+  "name": "@lf/attio",
+  "address": "ghcr.io/listen-fire/attio",
+  "hosts": [
+    "api.attio.com"
+  ],
+  "reachesAnyHost": "Attio answers a file download with a signed link on a storage host its documentation does not name.",
+  "source": "https://github.com/listen-fire/attio",
+  "versions": {
+    "0.15.0": "sha256:652dd7ee094d4e507270ce2e84d247da627830307b5457eb6b6417e79de3af36"
+  }
+}
