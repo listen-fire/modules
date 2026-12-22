@@ -1,0 +1,12 @@
+{
+  "name": "@lf/slack",
+  "address": "ghcr.io/listen-fire/slack",
+  "hosts": [
+    "slack.com",
+    "files.slack.com"
+  ],
+  "source": "https://github.com/listen-fire/slack",
+  "versions": {
+    "0.16.0": "sha256:5f5471a2d6344b7a07ad4a7e8a032e4f0dde6d405cb54c3b37ccfd7709705c04"
+  }
+}
