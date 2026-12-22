@@ -1,0 +1,12 @@
+{
+  "name": "@lf/resend",
+  "address": "ghcr.io/listen-fire/resend",
+  "hosts": [
+    "api.resend.com"
+  ],
+  "reachesAnyHost": "Resend gives each attachment as a download link, and it does not document which host that link is on.",
+  "source": "https://github.com/listen-fire/resend",
+  "versions": {
+    "0.19.0": "sha256:487c6c775220e3e7e85b4f4fe8227cd38b387ea2089df2df33d6517e056d26ee"
+  }
+}
